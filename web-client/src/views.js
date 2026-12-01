@@ -10,10 +10,11 @@ export function viewEvents(events,view,day,search,now=new Date()){
  if(search.trim()||view==='Agenda')return filtered;
  if(view==='Schedule')return expandRange(filtered,now,addDays(now,90)).filter(e=>e.start&&(e.end??new Date(+e.start+60000))>now);
  const start=view==='Week'?weekStart(day):dayOnly(day);
- const stop=addDays(start,view==='Week'?7:1);return expandRange(filtered,start,stop).filter(e=>overlaps(e,start,stop));
+ const stop=addDays(start,view==='Week'?7:view==='3 days'?3:1);return expandRange(filtered,start,stop).filter(e=>overlaps(e,start,stop));
 }
 export function stepDate(day,view,delta){
  if(view==='Day')return addDays(day,delta);
+ if(view==='3 days')return addDays(day,3*delta);
  if(view==='Week')return addDays(day,7*delta);
  if(view==='Year')return new Date(day.getFullYear()+delta,0,1);
  return new Date(day.getFullYear(),day.getMonth()+delta,1);

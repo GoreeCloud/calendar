@@ -17,8 +17,9 @@ class WeekBoard {
 }
 
 WeekBoard layoutWeek(List<CalendarEvent> events, DateTime first,
-    {int lanes = 3}) {
-  final stop = addDays(first, 7);
+    {int lanes = 3, int days = 7}) {
+  assert(days >= 1 && days <= 7);
+  final stop = addDays(first, days);
   final candidates = expandRange(events, first, stop)
       .where((e) => overlaps(e, first, stop))
       .toList();
@@ -29,12 +30,12 @@ WeekBoard layoutWeek(List<CalendarEvent> events, DateTime first,
     return t != 0 ? t : a.uri.toString().compareTo(b.uri.toString());
   });
   final masks = List<int>.filled(lanes, 0),
-      counts = List<int>.filled(7, 0),
-      hidden = List<int>.filled(7, 0);
+      counts = List<int>.filled(days, 0),
+      hidden = List<int>.filled(days, 0);
   final bars = <WeekBar>[];
   for (final e in candidates) {
     final cells = [
-      for (var i = 0; i < 7; i++)
+      for (var i = 0; i < days; i++)
         if (overlaps(e, addDays(first, i), addDays(first, i + 1))) i
     ];
     if (cells.isEmpty) continue;
@@ -69,6 +70,7 @@ class MonthBoard extends StatelessWidget {
   final ValueChanged<DateTime> onDay;
   final ValueChanged<CalendarEvent> onEvent;
   final bool busy;
+  final VoidCallback? onChooseDate;
   const MonthBoard(
       {super.key,
       required this.month,
@@ -77,7 +79,8 @@ class MonthBoard extends StatelessWidget {
       required this.onDay,
       required this.onEvent,
       required this.busy,
-      this.tone});
+      this.tone,
+      this.onChooseDate});
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context),
@@ -88,11 +91,11 @@ class MonthBoard extends StatelessWidget {
                 DateUtils.getDaysInMonth(month.year, month.month)) /
             7)
         .ceil();
-    return Card(
-        margin: EdgeInsets.zero,
+    return Material(
+        color: colors.surface,
         clipBehavior: Clip.antiAlias,
         child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
             child: Column(children: [
               Row(children: [
                 IconButton(
@@ -101,10 +104,12 @@ class MonthBoard extends StatelessWidget {
                         onDay(DateTime(month.year, month.month - 1)),
                     icon: const Icon(Icons.chevron_left)),
                 Expanded(
-                    child: Text(material.formatMonthYear(month),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700))),
+                    child: TextButton(
+                        onPressed: onChooseDate,
+                        child: Text(material.formatMonthYear(month),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w700)))),
                 IconButton(
                     tooltip: 'Next month',
                     onPressed: () =>
@@ -223,7 +228,10 @@ class MonthBoard extends StatelessWidget {
                                     child: Material(
                                         color: Color.alphaBlend(
                                             calendarColor(context, tone?.call(bar.event) ?? 0)
-                                                .withValues(alpha: 0.20),
+                                                .withValues(
+                                                    alpha: bar.event.allDay
+                                                        ? 0.32
+                                                        : 0.16),
                                             colors.surface),
                                         borderRadius: BorderRadius.circular(5),
                                         child: InkWell(
@@ -231,17 +239,11 @@ class MonthBoard extends StatelessWidget {
                                                 ? null
                                                 : () => onEvent(bar.event),
                                             child: Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 4),
+                                                padding: const EdgeInsets.symmetric(
+                                                    horizontal: 4),
                                                 child: Align(
-                                                    alignment:
-                                                        Alignment.centerLeft,
-                                                    child: Text(bar.event.title,
-                                                        maxLines: 1,
-                                                        overflow:
-                                                            TextOverflow.ellipsis,
-                                                        style: theme.textTheme.labelSmall?.copyWith(color: colors.onSurface, fontWeight: FontWeight.w600))))))))
+                                                    alignment: Alignment.centerLeft,
+                                                    child: Text(bar.event.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: colors.onSurface, fontWeight: FontWeight.w600))))))))
                         ]));
                   });
                 })

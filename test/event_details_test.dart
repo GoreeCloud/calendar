@@ -16,6 +16,27 @@ CalendarEvent fixture({String? etag = '"v1"'}) => CalendarEvent(
         description: 'Private notes'));
 void main() {
   testWidgets(
+      'declared participants remain read-only and are never access grants',
+      (tester) async {
+    final original = fixture();
+    final e = CalendarEvent(
+        original.uri,
+        original.etag,
+        original.raw.replaceFirst('END:VEVENT',
+            'ATTENDEE;CN="Family: person":mailto:family@example.test\r\nATTENDEE:mailto:family@example.test\r\nATTENDEE:https://fixture.invalid/private\r\nBEGIN:VALARM\r\nATTENDEE:mailto:alarm@example.test\r\nEND:VALARM\r\nEND:VEVENT'));
+    expect(e.attendees, ['family@example.test']);
+    expect(e.editable, false);
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+        MaterialApp(home: EventDetails(event: e, calendarName: 'Family')));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Listed attendees'), findsOneWidget);
+    expect(find.text('family@example.test'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
+  });
+
+  testWidgets(
       'details are read-first with inclusive all-day end and explicit actions',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));

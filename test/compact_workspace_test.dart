@@ -46,6 +46,13 @@ void main() {
       await tester.tap(find.text('Refresh calendars'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Activity'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Calendar discovery completed'), findsOneWidget);
+      expect(find.text('Session activity'), findsOneWidget);
+      await tester.tap(find.text('Calendar').last);
+      await tester.pumpAndSettle();
       final chip =
           tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Family'));
       expect(chip.selected, true);

@@ -68,6 +68,7 @@ class TimeGrid extends StatefulWidget {
   final List<CalendarEvent> events;
   final DateTime day;
   final bool week, busy;
+  final bool threeDays;
   final ValueChanged<CalendarEvent> onEvent;
   final int Function(CalendarEvent)? tone;
   const TimeGrid(
@@ -77,7 +78,8 @@ class TimeGrid extends StatefulWidget {
       required this.week,
       required this.busy,
       required this.onEvent,
-      this.tone});
+      this.tone,
+      this.threeDays = false});
   @override
   State<TimeGrid> createState() => _TimeGridState();
 }
@@ -107,7 +109,8 @@ class _TimeGridState extends State<TimeGrid> {
   void didUpdateWidget(covariant TimeGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!DateUtils.isSameDay(oldWidget.day, widget.day) ||
-        oldWidget.week != widget.week) {
+        oldWidget.week != widget.week ||
+        oldWidget.threeDays != widget.threeDays) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && vertical.hasClients) {
           vertical.jumpTo(
@@ -135,10 +138,20 @@ class _TimeGridState extends State<TimeGrid> {
     final colors = Theme.of(context).colorScheme,
         material = MaterialLocalizations.of(context);
     final first = widget.week ? weekStart(widget.day) : dateOnly(widget.day),
-        count = widget.week ? 7 : 1;
+        count = widget.week
+            ? 7
+            : widget.threeDays
+                ? 3
+                : 1;
     final days = [for (var i = 0; i < count; i++) addDays(first, i)];
     final layouts = days.map((d) => layoutDay(widget.events, d)).toList();
     final now = DateTime.now();
+    final allDay = layoutWeek(
+        widget.events.where((e) => e.allDay).toList(), first,
+        days: count);
+    final lanes =
+        allDay.bars.fold<int>(0, (n, b) => b.lane + 1 > n ? b.lane + 1 : n);
+    final hidden = allDay.hidden.any((n) => n > 0);
 
     return LayoutBuilder(builder: (context, c) {
       final totalWidth = c.maxWidth < (widget.week ? 850 : 260)
@@ -154,53 +167,82 @@ class _TimeGridState extends State<TimeGrid> {
               child: SizedBox(
                   width: totalWidth,
                   child: Column(children: [
-                    Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(width: 54, child: Text('All day')),
-                          for (var i = 0; i < count; i++)
-                            SizedBox(
-                                width: columnWidth,
-                                child: Column(children: [
-                                  if (widget.week)
-                                    Padding(
-                                        padding: const EdgeInsets.all(6),
-                                        child: Text(
-                                            material.formatShortDate(days[i]),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .labelLarge)),
-                                  for (final e in layouts[i].allDay.take(3))
-                                    Padding(
-                                        padding: const EdgeInsets.all(2),
-                                        child: Material(
-                                            color: toneFill(e, colors),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            child: InkWell(
-                                                onTap: widget.busy
-                                                    ? null
-                                                    : () => widget.onEvent(e),
-                                                child: Container(
-                                                    alignment:
-                                                        Alignment.centerLeft,
-                                                    height: 44,
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 6),
-                                                    child: Text(
-                                                        e.title,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                            color: colors
-                                                                .onSurface)))))),
-                                  if (layouts[i].allDay.length > 3)
-                                    Text(
-                                        '+ ${layouts[i].allDay.length - 3} in agenda')
-                                ]))
-                        ]),
+                    if (count > 1)
+                      Row(children: [
+                        const SizedBox(width: 54),
+                        for (final d in days)
+                          SizedBox(
+                              width: columnWidth,
+                              child: Column(children: [
+                                Text(material.narrowWeekdays[d.weekday % 7],
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium),
+                                Text(d.day.toString(),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: DateUtils.isSameDay(d, now)
+                                                ? colors.primary
+                                                : colors.onSurface))
+                              ]))
+                      ]),
+                    if (lanes > 0 || hidden)
+                      SizedBox(
+                          height: lanes * 30.0 + (hidden ? 24 : 0),
+                          child: Stack(children: [
+                            const Positioned(
+                                left: 0,
+                                top: 4,
+                                width: 54,
+                                child: Text('All day')),
+                            for (final bar in allDay.bars)
+                              Positioned(
+                                  left: 54 + bar.first * columnWidth + 1,
+                                  top: bar.lane * 30.0,
+                                  width:
+                                      (bar.last - bar.first + 1) * columnWidth -
+                                          2,
+                                  height: 28,
+                                  child: Material(
+                                      color: toneFill(bar.event, colors),
+                                      borderRadius: BorderRadius.circular(4),
+                                      child: InkWell(
+                                          onTap: widget.busy
+                                              ? null
+                                              : () => widget.onEvent(bar.event),
+                                          child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 4),
+                                              child: Align(
+                                                  alignment:
+                                                      Alignment.centerLeft,
+                                                  child: Text(bar.event.title,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .labelMedium)))))),
+                            if (hidden)
+                              Positioned(
+                                  left: 54,
+                                  top: lanes * 30.0,
+                                  right: 0,
+                                  child: const Text(
+                                      'More all-day events in agenda',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis)),
+                          ])),
+                    if (lanes == 0 && !hidden)
+                      const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 4),
+                              child: Text('All day'))),
                     SizedBox(
                         height: 440,
                         child: SingleChildScrollView(
@@ -262,9 +304,10 @@ class _TimeGridState extends State<TimeGrid> {
                                                           ? null
                                                           : () => widget
                                                               .onEvent(b.event),
-                                                      child: Padding(
-                                                          padding:
-                                                              const EdgeInsets.all(3),
+                                                      child: Container(
+                                                          decoration: BoxDecoration(
+                                                              border: Border(left: BorderSide(color: calendarColor(context, widget.tone?.call(b.event) ?? 0), width: 2))),
+                                                          padding: const EdgeInsets.all(3),
                                                           child: Text(b.event.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: colors.onSurface, fontSize: 12))))))),
                                   for (var i = 0; i < count; i++)
                                     if (DateUtils.isSameDay(days[i], now))

@@ -15,6 +15,16 @@ CalendarEvent event(String name, DateTime s, DateTime e,
             allDay: false,
             location: location));
 void main() {
+  test('three-day view crosses the year and excludes fourth day', () {
+    final d = DateTime(2026, 12, 31),
+        a = event('Second', DateTime(2027, 1, 1, 9), DateTime(2027, 1, 1, 10)),
+        b = event('Third', DateTime(2027, 1, 2, 9), DateTime(2027, 1, 2, 10)),
+        c = event('Fourth', DateTime(2027, 1, 3, 9), DateTime(2027, 1, 3, 10));
+    expect(viewEvents([a, b, c], CalendarView.threeDays, d, ''), [a, b]);
+    expect(stepDate(d, CalendarView.threeDays, 1), DateTime(2027, 1, 3));
+    expect(stepDate(d, CalendarView.threeDays, -1), DateTime(2026, 12, 28));
+  });
+
   test('week uses local civil dates and includes cross-midnight events', () {
     final d = DateTime(2026, 12, 1);
     final e =
