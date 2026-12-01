@@ -1,6 +1,6 @@
 # GoreeCloud Calendar
 
-Development preview of a privacy-first self-hosted calendar. Flutter renders the native Android and Linux interfaces (not a WebView) and compiles the same UI for web. Radicale remains the CalDAV authority.
+Development preview of a privacy-first self-hosted calendar. Flutter renders the native Android and Linux interfaces (not a WebView); React with Vite is the primary web application. The initial Flutter Web scaffold is retained only as a prototype, not deployed. Radicale remains the CalDAV authority.
 
 ## Supported in this preview
 - Existing Radicale username/password via HTTPS Basic authentication, in-memory session only.
@@ -15,13 +15,13 @@ Use Flutter 3.27.4 / Dart 3.6.2.
 flutter pub get
 flutter analyze
 flutter test
-flutter build web --release --no-web-resources-cdn --pwa-strategy=none
+(cd web-client && npm ci --ignore-scripts && npm test && npm run build)
 flutter build apk --debug
 flutter build linux --release
 cd gateway && python3 -m unittest
 ```
 
-For web, build with the above command and use Docker Compose behind an HTTPS reverse proxy. Set CALDAV_UPSTREAM and PUBLIC_ORIGIN in an owner-controlled .env. The gateway forwards only bounded DAV operations to the configured HTTPS upstream, never follows redirects, does not store credentials, and binds to loopback by default. Review reverse proxy access logs and restrict them to avoid calendar identifiers. Do not publish an unencrypted endpoint. No live deployment or production acceptance is claimed.
+For web, build React into web-client/dist with the above command and use Docker Compose behind an HTTPS reverse proxy. Set CALDAV_UPSTREAM and PUBLIC_ORIGIN in an owner-controlled .env. The gateway forwards only bounded DAV operations to the configured HTTPS upstream, never follows redirects, does not store credentials, and binds to loopback by default. Review reverse proxy access logs and restrict them to avoid calendar identifiers. Do not publish an unencrypted endpoint. No live deployment or production acceptance is claimed.
 
 Native clients use the configured HTTPS Radicale endpoint directly. Web uses its own origin at /dav/. Sign out clears the session; no persistent credentials or offline data are stored. Never commit credentials, user calendars or debug dumps.
 

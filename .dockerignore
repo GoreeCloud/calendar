@@ -1,7 +1,7 @@
 **
 !gateway/
 !gateway/server.py
-!build/
-!build/web/
-!build/web/**
+!web-client/
+!web-client/web/
+!web-client/web/**
 !Dockerfile
