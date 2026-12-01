@@ -216,6 +216,8 @@ class CalDavClient {
   final String _password;
   final bool gateway;
   final http.Client _client;
+  Uri? _calendarHome;
+  Set<Uri> _knownCalendars = {};
   CalDavClient(this.base, this.username, this._password,
       {this.gateway = false, http.Client? client})
       : _client = client ?? http.Client() {
@@ -339,6 +341,10 @@ class CalDavClient {
       throw DavFailure('Server did not advertise a calendar home.');
     }
     final target = href(source, home);
+    if (!target.path.endsWith("/")) {
+      throw DavFailure("Unexpected calendar home path.");
+    }
+    _calendarHome = target;
     final doc = await prop(target,
         '<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>',
         depth: '1');
@@ -357,7 +363,58 @@ class CalDavClient {
             href(target, path), value(r, 'displayname', dav) ?? 'Calendar'));
       }
     }
+    _knownCalendars = result.map((c) => c.uri).toSet();
     return result;
+  }
+
+  String _calendarName(String value) {
+    final name = value.trim();
+    if (name.isEmpty ||
+        name.runes.length > 120 ||
+        name.runes.any((x) => x < 32)) {
+      throw DavFailure('Enter a calendar name of 1–120 characters.');
+    }
+    return XmlText(name).toXmlString();
+  }
+
+  Future<Uri> createCalendar(String name) async {
+    final home = _calendarHome;
+    if (home == null) {
+      throw DavFailure('Discover calendars before creating one.');
+    }
+    final id = List.generate(
+            16,
+            (_) =>
+                Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'))
+        .join();
+    final target = home.resolve('gc-$id/');
+    final escaped = _calendarName(name);
+    await request('MKCALENDAR', target,
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'If-None-Match': '*'
+        },
+        body:
+            '<c:mkcalendar xmlns:c="$cal" xmlns:d="DAV:"><d:set><d:prop><d:displayname>$escaped</d:displayname><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>');
+    return target;
+  }
+
+  Future<void> renameCalendar(
+      CalendarCollection collection, String name) async {
+    if (!_knownCalendars.contains(collection.uri)) {
+      throw DavFailure('Select a discovered calendar.');
+    }
+    final escaped = _calendarName(name);
+    final r = await request('PROPPATCH', collection.uri,
+        headers: {'Content-Type': 'application/xml; charset=utf-8'},
+        body:
+            '<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:displayname>$escaped</d:displayname></d:prop></d:set></d:propertyupdate>');
+    if (r.statusCode != 207 ||
+        !responses(parse(r))
+            .any((row) => value(row, 'displayname', dav) != null)) {
+      throw DavFailure(
+          'Calendar rename was not confirmed; refresh before retrying.');
+    }
   }
 
   Future<List<CalendarEvent>> events(CalendarCollection c) async {

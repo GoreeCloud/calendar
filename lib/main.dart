@@ -172,6 +172,60 @@ class _CalendarHomeState extends State<CalendarHome>
     });
   }
 
+  Future<void> refreshCalendars() => run(() async {
+        final previous = selected?.uri;
+        final updated = await client!.discover();
+        if (!mounted) return;
+        final target = updated.where((c) => c.uri == previous).firstOrNull ??
+            updated.firstOrNull;
+        setState(() {
+          collections = updated;
+          selected = target;
+          events = [];
+          lastSync = null;
+        });
+        await reload();
+      });
+
+  Future<void> manageCalendar({bool rename = false}) async {
+    if (busy || client == null || (rename && selected == null)) return;
+    final existing = selected;
+    final name = await showDialog<String>(
+        context: context,
+        builder: (_) => CalendarNameDialog(
+            initial: rename ? existing!.name : '', rename: rename));
+    if (name == null || !mounted) return;
+    await run(() async {
+      try {
+        Uri target;
+        if (rename) {
+          await client!.renameCalendar(existing!, name);
+          target = existing.uri;
+        } else {
+          target = await client!.createCalendar(name);
+        }
+        final updated = await client!.discover();
+        if (!mounted) return;
+        final found =
+            updated.where((c) => c.uri == target && c.name == name).firstOrNull;
+        if (found == null) {
+          throw DavFailure(
+              'Calendar change was not confirmed; refresh and sign in again before retrying.');
+        }
+        setState(() {
+          collections = updated;
+          selected = found;
+          events = [];
+          lastSync = null;
+        });
+        await reload();
+      } catch (_) {
+        throw DavFailure(
+            "Calendar change was not fully confirmed. Refresh calendars before another attempt.");
+      }
+    });
+  }
+
   Future<void> edit([CalendarEvent? e]) async {
     if (selected == null || busy) return;
     if (e != null && !e.editable) {
@@ -575,7 +629,7 @@ class _CalendarHomeState extends State<CalendarHome>
                       children: [
                         if (collections.isEmpty)
                           const Text(
-                              'No event calendars found. Create one in Radicale first.'),
+                              'No event calendars found. Create a calendar to get started.'),
                         if (collections.isNotEmpty)
                           DropdownButton<CalendarCollection>(
                               value: selected,
@@ -593,6 +647,22 @@ class _CalendarHomeState extends State<CalendarHome>
                                       });
                                       run(reload);
                                     }),
+                        IconButton(
+                            tooltip: 'Refresh calendars',
+                            onPressed: busy ? null : refreshCalendars,
+                            icon: const Icon(Icons.sync)),
+                        IconButton(
+                            tooltip: 'Create calendar',
+                            onPressed: busy ? null : () => manageCalendar(),
+                            icon: const Icon(Icons.create_new_folder_outlined)),
+                        if (selected != null)
+                          IconButton(
+                              tooltip: 'Rename calendar',
+                              onPressed: busy
+                                  ? null
+                                  : () => manageCalendar(rename: true),
+                              icon:
+                                  const Icon(Icons.drive_file_rename_outline)),
                         DropdownButton<CalendarView>(
                             value: view,
                             items: CalendarView.values
@@ -778,5 +848,43 @@ class _EventEditorState extends State<EventEditor> {
                           location.text, start, end, allDay));
                 },
                 child: const Text('Save'))
+          ]);
+}
+
+class CalendarNameDialog extends StatefulWidget {
+  final String initial;
+  final bool rename;
+  const CalendarNameDialog(
+      {super.key, required this.initial, required this.rename});
+  @override
+  State<CalendarNameDialog> createState() => _CalendarNameDialogState();
+}
+
+class _CalendarNameDialogState extends State<CalendarNameDialog> {
+  late final controller = TextEditingController(text: widget.initial);
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+          title: Text(widget.rename ? 'Rename calendar' : 'Create calendar'),
+          content: TextField(
+              controller: controller,
+              autofocus: true,
+              maxLength: 120,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Calendar name')),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: controller.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(context, controller.text.trim()),
+                child: Text(widget.rename ? 'Rename' : 'Create'))
           ]);
 }
