@@ -9,6 +9,7 @@ import 'month_board.dart';
 import 'calendar_overlay.dart';
 import 'time_grid.dart';
 import 'ics_export.dart';
+import 'ics_import.dart';
 import 'event_details.dart';
 import 'foreground_reminders.dart';
 
@@ -262,6 +263,39 @@ class _CalendarHomeState extends State<CalendarHome>
       } catch (_) {
         throw DavFailure(
             "Calendar change was not fully confirmed. Refresh calendars before another attempt.");
+      }
+    });
+  }
+
+  Future<void> importEvent() async {
+    final target = selected;
+    if (target == null || busy) return;
+    await run(() async {
+      final bytes = await pickImport();
+      if (bytes == null || !mounted) return;
+      final event = parseImport(bytes);
+      final accepted = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                  title: const Text('Import calendar event?'),
+                  content: Text(
+                      'Import "${event.title}" into ${target.name}? The original event will be sent only to your Radicale server. Existing events are not overwritten.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Import'))
+                  ]));
+      if (accepted != true || !mounted) return;
+      await client!.importSimple(target, event);
+      if (!mounted) return;
+      setState(() => visible.add(target.uri));
+      await reload();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Event imported.')));
       }
     });
   }
@@ -706,6 +740,13 @@ class _CalendarHomeState extends State<CalendarHome>
                                                 : () => manageCalendar(),
                                             icon: const Icon(Icons
                                                 .create_new_folder_outlined)),
+                                        if (selected != null)
+                                          OutlinedButton.icon(
+                                              onPressed:
+                                                  busy ? null : importEvent,
+                                              icon:
+                                                  const Icon(Icons.upload_file),
+                                              label: const Text('Import ICS')),
                                         if (selected != null)
                                           IconButton(
                                               tooltip: 'Rename calendar',

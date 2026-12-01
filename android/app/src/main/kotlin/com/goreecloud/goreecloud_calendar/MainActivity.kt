@@ -10,16 +10,27 @@ class MainActivity: FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private var payload: ByteArray? = null
     private val requestCode = 4176
+    private val importCode = 4177
+    private var pendingImport: MethodChannel.Result? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.goreecloud.calendar/export")
             .setMethodCallHandler { call, result ->
+                if (call.method == "openIcs") {
+                    if (pending != null || pendingImport != null) { result.error("BUSY", "Picker already active", null); return@setMethodCallHandler }
+                    pendingImport = result
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
+                        startActivityForResult(intent, importCode)
+                    } catch (_: Exception) { pendingImport = null; result.error("PICKER", "Unable to open calendar file", null) }
+                    return@setMethodCallHandler
+                }
                 if (call.method != "saveIcs") { result.notImplemented(); return@setMethodCallHandler }
                 val bytes = call.arguments as? ByteArray
                 if (bytes == null || bytes.isEmpty() || bytes.size > 1024 * 1024) {
                     result.error("INVALID", "Invalid calendar resource", null); return@setMethodCallHandler
                 }
-                if (pending != null) { result.error("BUSY", "Export already active", null); return@setMethodCallHandler }
+                if (pending != null || pendingImport != null) { result.error("BUSY", "Export already active", null); return@setMethodCallHandler }
                 pending = result
                 payload = bytes
                 try {
@@ -37,6 +48,33 @@ class MainActivity: FlutterActivity() {
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == importCode) {
+            val callback = pendingImport ?: return
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) { pendingImport = null; callback.success(null); return }
+            Thread {
+                val bytes = try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            if (out.size() + n > 256 * 1024) throw java.io.IOException("Too large")
+                            out.write(buffer, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                } catch (_: Exception) { null }
+                runOnUiThread {
+                    if (pendingImport === callback) {
+                        pendingImport = null
+                        if (bytes != null) callback.success(bytes) else callback.error("READ", "Unable to read bounded calendar file", null)
+                    }
+                }
+            }.start()
+            return
+        }
         if (requestCode != this.requestCode) return
         val callback = pending ?: return
         val bytes = payload
@@ -61,6 +99,7 @@ class MainActivity: FlutterActivity() {
     override fun onDestroy() {
         payload?.fill(0); payload = null
         pending?.error("CANCELLED", "Export interrupted", null); pending = null
+        pendingImport?.error("CANCELLED", "Import interrupted", null); pendingImport = null
         super.onDestroy()
     }
 }
