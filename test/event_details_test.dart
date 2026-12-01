@@ -29,6 +29,7 @@ void main() {
     expect(find.text('Last day (inclusive)'), findsOneWidget);
     expect(find.text('Thursday, December 3, 2026'), findsOneWidget);
     expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Duplicate'), findsOneWidget);
     expect(find.text('Export ICS'), findsOneWidget);
   });
   testWidgets('unversioned event cannot edit or delete', (tester) async {
@@ -39,5 +40,6 @@ void main() {
     expect(find.text('Read only'), findsOneWidget);
     expect(find.text('Edit'), findsNothing);
     expect(find.text('Delete'), findsNothing);
+    expect(find.text('Duplicate'), findsNothing);
   });
 }

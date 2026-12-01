@@ -62,6 +62,10 @@ class EventDetails extends StatelessWidget {
                 onPressed: () => Navigator.pop(context, 'delete'),
                 child: const Text('Delete')),
           if (event.editable)
+            TextButton(
+                onPressed: () => Navigator.pop(context, 'duplicate'),
+                child: const Text('Duplicate')),
+          if (event.editable)
             FilledButton(
                 onPressed: () => Navigator.pop(context, 'edit'),
                 child: const Text('Edit')),

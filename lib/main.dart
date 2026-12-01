@@ -352,11 +352,12 @@ class _CalendarHomeState extends State<CalendarHome>
         builder: (_) => EventDetails(event: e, calendarName: owner.name));
     if (!mounted) return;
     if (choice == 'edit' && e.editable) await edit(e);
+    if (choice == 'duplicate' && e.editable) await edit(e, true);
     if (choice == 'export') await exportEvent(e);
     if (choice == 'delete' && e.editable) await delete(e);
   }
 
-  Future<void> edit([CalendarEvent? e]) async {
+  Future<void> edit([CalendarEvent? e, bool duplicate = false]) async {
     if (selected == null || busy) return;
     final destination = e == null ? selected : ownerOf(collections, e);
     if (destination == null) {
@@ -380,8 +381,11 @@ class _CalendarHomeState extends State<CalendarHome>
     }
     final draft = await showDialog<EventDraft>(
         context: context,
-        builder: (_) =>
-            EventEditor(day: day, event: e, calendarName: destination.name));
+        builder: (_) => EventEditor(
+            day: day,
+            event: e,
+            calendarName: destination.name,
+            duplicate: duplicate));
     if (draft == null || !mounted) return;
     await run(() async {
       await client!.save(destination,
@@ -391,8 +395,13 @@ class _CalendarHomeState extends State<CalendarHome>
           allDay: draft.allDay,
           location: draft.location,
           description: draft.description,
-          existing: e);
-      await reload();
+          existing: duplicate ? null : e);
+      try {
+        await reload();
+      } catch (_) {
+        throw DavFailure(
+            "Event saved on server, but refresh failed. Refresh before retrying.");
+      }
     });
   }
 
@@ -1009,8 +1018,13 @@ class EventEditor extends StatefulWidget {
   final String? calendarName;
   final DateTime day;
   final CalendarEvent? event;
+  final bool duplicate;
   const EventEditor(
-      {super.key, required this.day, this.event, this.calendarName});
+      {super.key,
+      required this.day,
+      this.event,
+      this.calendarName,
+      this.duplicate = false});
   @override
   State<EventEditor> createState() => _EventEditorState();
 }
@@ -1075,11 +1089,16 @@ class _EventEditorState extends State<EventEditor> {
   @override
   Widget build(BuildContext context) => AlertDialog(
           title: Text(
-              '${widget.event == null ? 'New event' : 'Edit event'} · ${widget.calendarName ?? 'Calendar'}'),
+              '${widget.duplicate ? 'Duplicate event' : widget.event == null ? 'New event' : 'Edit event'} · ${widget.calendarName ?? 'Calendar'}'),
           content: SingleChildScrollView(
               child: SizedBox(
                   width: 440,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (widget.duplicate)
+                      const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                              "A new event will be created in this calendar. The original will remain unchanged.")),
                     TextField(
                         controller: title,
                         autofocus: true,
