@@ -51,8 +51,13 @@ export function buildEvent({title,start,end,allDay,description='',location=''},u
   const t=allDay?';VALUE=DATE':'';
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//GoreeCloud//Calendar//EN','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+escapeText(uid),'DTSTAMP:'+stamp(new Date(),false),'DTSTART'+t+':'+stamp(start,allDay),'DTEND'+t+':'+stamp(end,allDay),'SUMMARY:'+escapeText(title),'DESCRIPTION:'+escapeText(description),'LOCATION:'+escapeText(location),'SEQUENCE:'+(existing?existing.sequence+1:0),'END:VEVENT','END:VCALENDAR'].map(fold).join('\r\n')+'\r\n';
 }
+export function calendarName(value){
+ const name=value.trim();
+ if(!name||Array.from(name).length>120||/[\u0000-\u001f]/.test(name))throw Error('Enter a calendar name of 1–120 characters.');
+ return name.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+}
 export class CalDav {
-  #authorization; #origin; #base; #controller=new AbortController();
+  #authorization; #origin; #base; #home; #known=new Set(); #controller=new AbortController();
   constructor(user,password,origin=window.location.origin){
     if(!origin.startsWith('https://')||!user||user.includes(':')||!password)throw Error('Use HTTPS and enter valid Radicale credentials.');
     this.#origin=origin;this.#base=origin+'/dav/';
@@ -86,13 +91,29 @@ export class CalDav {
     if(!home&&principal){source=this.href(source,principal);const p=responses(await this.prop(source,'<c:calendar-home-set/>'))[0];home=p&&val(p,CAL,'calendar-home-set',true);}
     if(!home)throw Error('Calendar home not found.');
     const target=this.href(source,home);
+    if(!new URL(target).pathname.endsWith("/"))throw Error("Unexpected calendar home path.");
+    this.#home=target;
     const result=[];
     for(const row of responses(await this.prop(target,'<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>','1'))){
       const p=props(row);if(!p.some(x=>first(x,CAL,'calendar')))continue;
       const comp=p.flatMap(x=>all(x,CAL,'comp'));if(comp.length&&!comp.some(x=>x.getAttribute('name')==='VEVENT'))continue;
       const path=first(row,DAV,'href')?.textContent;if(path)result.push({uri:this.href(target,path),name:val(row,DAV,'displayname')??'Calendar'});
     }
+    this.#known=new Set(result.map(c=>c.uri));
     return result;
+  }
+  async createCalendar(name){
+    if(!this.#home)throw Error('Calendar discovery is required before creation.');
+    const target=new URL('gc-'+crypto.randomUUID().replaceAll('-','')+'/',this.#home).href;
+    const escaped=calendarName(name);
+    await this.request('MKCALENDAR',target,'<c:mkcalendar xmlns:c="'+CAL+'" xmlns:d="DAV:"><d:set><d:prop><d:displayname>'+escaped+'</d:displayname><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>',{'Content-Type':'application/xml; charset=utf-8','If-None-Match':'*'});
+    return target;
+  }
+  async renameCalendar(collection,name){
+    if(!this.#known.has(collection.uri))throw Error('Calendar must be discovered before renaming.');
+    const escaped=calendarName(name);
+    const doc=await this.xml('PROPPATCH',collection.uri,'<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:displayname>'+escaped+'</d:displayname></d:prop></d:set></d:propertyupdate>');
+    if(!responses(doc).some(row=>val(row,DAV,'displayname')!==undefined))throw Error('Calendar rename was not confirmed; refresh before retrying.');
   }
   async events(collection){
     const doc=await this.xml('REPORT',collection.uri,'<c:calendar-query xmlns:d="DAV:" xmlns:c="'+CAL+'"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"/></c:comp-filter></c:filter></c:calendar-query>','1');
