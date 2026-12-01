@@ -3,6 +3,7 @@
 Development preview of a privacy-first self-hosted calendar. Flutter renders the native Android and Linux interfaces (not a WebView); React with Vite is the primary web application. The initial Flutter Web scaffold is retained only as a prototype, not deployed. Radicale remains the CalDAV authority.
 
 ## Supported in this preview
+- Create VEVENT calendars and rename discovered calendars using Radicale metadata, with generated unique IDs and rediscovery confirmation. Calendar deletion is deliberately unavailable. Metadata rename is not an atomic compare-and-swap; concurrent renames may race. Browser rename is restricted to verified event collections.
 - Existing Radicale username/password via HTTPS Basic authentication, in-memory session only.
 - Calendar discovery and selection, day/week/month/year navigation, agenda and upcoming schedule, private in-memory search by title, location and notes, manual refresh. Week and year are overview selectors, not time-slot layouts. Simple UTC or all-day DAILY/WEEKLY rules with INTERVAL/COUNT are expanded read-only in date views and for 90 days in Schedule. Search/Agenda show series originals. Complex rules, exceptions and timezone rules remain unexpanded.
 - Read events; create, edit and delete simple UTC or all-day events with conditional ETags.
