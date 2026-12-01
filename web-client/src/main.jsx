@@ -4,6 +4,7 @@ import {CalDav,dateKey,dateInput} from './dav.js';
 import './tokens.css';
 import MonthBoard from './MonthBoard.jsx';
 import {loadVisible,ownerOf,calendarTone} from './calendar-overlay.js';
+import TimeGrid from './TimeGrid.jsx';
 import {downloadResource} from './ics-export.js';
 import './style.css';
 import {expandRange} from './recurrence.js';
@@ -52,7 +53,7 @@ function App(){
   {showPicker&&view!=='Month'&&<section className="panel month">
     <div className="month-head"><button aria-label={'Previous '+view.toLowerCase()} onClick={()=>setDay(stepDate(day,view,-1))}>‹</button><h2>{view==='Year'?day.getFullYear():view==='Week'?fmtDate(weekStart(day))+' – '+fmtDate(addDays(weekStart(day),6)):fmtDate(day)}</h2><button aria-label={'Next '+view.toLowerCase()} onClick={()=>setDay(stepDate(day,view,1))}>›</button></div>
     {view==='Day'&&<label>Choose date<input type="date" value={dateKey(day)} onChange={e=>{if(e.target.value)setDay(new Date(e.target.value+'T00:00:00'));}}/></label>}
-    {view==='Week'&&<div className="week-list">{Array.from({length:7},(_,i)=>{const d=addDays(weekStart(day),i);return <button key={dateKey(d)} onClick={()=>{setDay(d);setView('Day');}}><strong>{fmtDate(d)}</strong><span>{expandRange(events,d,addDays(d,1)).filter(e=>occurs(e,d)).length} events</span></button>;})}</div>}
+    {['Day','Week'].includes(view)&&<TimeGrid events={events} day={day} week={view==='Week'} busy={busy} onEvent={open}/>}
     {view==='Year'&&<div className="year-grid">{Array.from({length:12},(_,i)=>{const d=new Date(day.getFullYear(),i,1),stop=new Date(day.getFullYear(),i+1,1);return <button key={i} onClick={()=>{setDay(d);setView('Month');}}><strong>{d.toLocaleDateString(undefined,{month:'short'})}</strong><span>{expandRange(events,d,stop).filter(e=>overlaps(e,d,stop)).length} events</span></button>;})}</div>}
   </section>}
   <section className="panel events"><h2>{search.trim()?'Search results ('+shown.length+')':view==='Agenda'?'All events':view==='Schedule'?'Upcoming events':view==='Week'?'This week':fmtDate(day)}</h2>{view!=='Agenda'&&events.some(e=>!e.start)&&<small>Advanced date formats are listed in Agenda.</small>}{events.some(e=>e.recurring)&&<p><small>Simple daily/weekly series are read only; complex rules and timezone exceptions are not expanded. Schedule expands supported series 90 days ahead.</small></p>}{!shown.length&&<p>No events to display.</p>}{shown.map(e=><button className="event" key={e.uri+":"+(e.start?.toISOString()??"")} disabled={busy} onClick={()=>open(e)}><strong>{e.title}</strong><span>{e.start?(e.start.toLocaleDateString()+' · '+(e.allDay?'All day':fmtTime(e.start))):(e.rawStart??'Unknown date')}{!e.editable?' · Read only':''} · {ownerOf(calendars,e)?.name??'Unknown calendar'}</span>{e.location&&<small>{e.location}</small>}</button>)}</section></div></div>}

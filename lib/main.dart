@@ -7,6 +7,7 @@ import 'calendar_views.dart';
 import 'recurrence.dart';
 import 'month_board.dart';
 import 'calendar_overlay.dart';
+import 'time_grid.dart';
 import 'ics_export.dart';
 
 void main() => runApp(const CalendarApp());
@@ -440,23 +441,13 @@ class _CalendarHomeState extends State<CalendarHome>
                             setState(() => day = selected);
                           }
                         })),
-              if (view == CalendarView.week)
-                for (var i = 0; i < 7; i++)
-                  Builder(builder: (context) {
-                    final d = addDays(first, i);
-                    final count = expandRange(events, d, addDays(d, 1))
-                        .where((e) => occurs(e, d))
-                        .length;
-                    return ListTile(
-                        title: Text(material.formatFullDate(d)),
-                        subtitle: Text('$count event(s)'),
-                        selected: DateUtils.isSameDay(d, day),
-                        onTap: () => setState(() {
-                              day = d;
-                              view = CalendarView.day;
-                            }),
-                        trailing: const Icon(Icons.chevron_right));
-                  }),
+              if (view == CalendarView.week || view == CalendarView.day)
+                TimeGrid(
+                    events: events,
+                    day: day,
+                    week: view == CalendarView.week,
+                    busy: busy,
+                    onEvent: edit),
               if (view == CalendarView.year)
                 for (var row = 0; row < 4; row++)
                   Row(children: [
