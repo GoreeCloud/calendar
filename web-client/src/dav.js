@@ -1,0 +1,103 @@
+const DAV='DAV:', CAL='urn:ietf:params:xml:ns:caldav';
+const all=(n,ns,name)=>Array.from(n.getElementsByTagNameNS(ns,name));
+const first=(n,ns,name)=>all(n,ns,name)[0];
+const responses=n=>all(n,DAV,'response');
+const props=r=>all(r,DAV,'propstat').filter(p=>/\s200(?:\s|$)/.test(first(p,DAV,'status')?.textContent??'')).map(p=>first(p,DAV,'prop')).filter(Boolean);
+const val=(r,ns,name,nested=false)=>{for(const p of props(r)){const e=first(p,ns,name);if(e)return nested?first(e,DAV,'href')?.textContent:e.textContent;}};
+export function davHref(from,value,origin){
+  const u=new URL(value,from);
+  if(u.origin!==origin||u.username||u.password||u.search||u.hash)throw Error('Unsafe calendar URL.');
+  if(!u.pathname.startsWith('/dav/')){
+    if(!value.startsWith('/')||value.startsWith('//'))throw Error('Unexpected calendar path.');
+    return new URL('/dav'+value,origin).href;
+  }
+  return u.href;
+}
+export const unescapeText=s=>s.replace(/\\([nN,;\\])/g,(_,c)=>c.toLowerCase()==='n'?'\n':c);
+export const escapeText=s=>s.replaceAll('\\','\\\\').replace(/\r\n|\r|\n/g,'\\n').replaceAll(';','\\;').replaceAll(',','\\,');
+export function parseDate(v){
+  const m=/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?$/.exec(v??'');
+  if(!m)return null;
+  const [,y,mo,d,h,mi,s]=m.map(Number);
+  const date=h===undefined||Number.isNaN(h)?new Date(y,mo-1,d):new Date(Date.UTC(y,mo-1,d,h,mi,s));
+  return Number.isNaN(+date)?null:date;
+}
+export function parseEvent(uri,etag,raw){
+  const lines=raw.replace(/\r?\n[ \t]/g,'').split(/\r?\n/).filter(Boolean);
+  const i=lines.indexOf('BEGIN:VEVENT'),j=lines.indexOf('END:VEVENT',i);
+  const body=i>=0&&j>i?lines.slice(i+1,j):[];
+  const field=name=>{const l=body.find(x=>x.split(':')[0].split(';')[0].toUpperCase()===name);return l?.slice(l.indexOf(':')+1);};
+  const start=parseDate(field('DTSTART')),end=parseDate(field('DTEND'));
+  const allDay=/^\d{8}$/.test(field('DTSTART')??'');
+  const allowed=new Set(['UID','DTSTAMP','DTSTART','DTEND','SUMMARY','DESCRIPTION','LOCATION','SEQUENCE']);
+  const outside=lines.slice(0,i).concat(lines.slice(j+1));
+  const editable=!!etag&&!!start&&!!end&&!!field('UID')&&lines.filter(l=>l==='BEGIN:VEVENT').length===1&&
+    outside.every(l=>['BEGIN:VCALENDAR','END:VCALENDAR','CALSCALE:GREGORIAN'].includes(l)||l.startsWith('VERSION:')||l.startsWith('PRODID:'))&&
+    body.every(l=>allowed.has(l.split(':')[0])||(allDay&&['DTSTART;VALUE=DATE','DTEND;VALUE=DATE'].includes(l.split(':')[0])));
+  return {uri,etag,raw,start,end,allDay,editable,uid:field('UID'),sequence:Number(field('SEQUENCE')??0),title:unescapeText(field('SUMMARY')??'(Untitled event)'),description:unescapeText(field('DESCRIPTION')??''),location:unescapeText(field('LOCATION')??''),rawStart:field('DTSTART')};
+}
+const two=n=>String(n).padStart(2,'0');
+export function dateKey(d){return String(d.getFullYear()).padStart(4,'0')+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());}
+export function dateInput(d){return dateKey(d)+'T'+two(d.getHours())+':'+two(d.getMinutes());}
+const stamp=(d,allDay)=>allDay?dateKey(d).replaceAll('-',''):d.toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
+export function fold(line){let result='',count=0;const enc=new TextEncoder();for(const ch of line){const n=enc.encode(ch).length;if(count+n>75){result+='\r\n ';count=1;}result+=ch;count+=n;}return result;}
+export function buildEvent({title,start,end,allDay,description='',location=''},uid,existing){
+  if(!title.trim()||!Number.isFinite(+start)||!Number.isFinite(+end)||+end<=+start)throw Error('Enter a title and an end after the start.');
+  if(existing&&!existing.editable)throw Error('Advanced events are read only.');
+  const t=allDay?';VALUE=DATE':'';
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//GoreeCloud//Calendar//EN','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+escapeText(uid),'DTSTAMP:'+stamp(new Date(),false),'DTSTART'+t+':'+stamp(start,allDay),'DTEND'+t+':'+stamp(end,allDay),'SUMMARY:'+escapeText(title),'DESCRIPTION:'+escapeText(description),'LOCATION:'+escapeText(location),'SEQUENCE:'+(existing?existing.sequence+1:0),'END:VEVENT','END:VCALENDAR'].map(fold).join('\r\n')+'\r\n';
+}
+export class CalDav {
+  #authorization; #origin; #base; #controller=new AbortController();
+  constructor(user,password,origin=window.location.origin){
+    if(!origin.startsWith('https://')||!user||user.includes(':')||!password)throw Error('Use HTTPS and enter valid Radicale credentials.');
+    this.#origin=origin;this.#base=origin+'/dav/';
+    this.#authorization='Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(user+':'+password)));
+  }
+  close(){this.#controller.abort();this.#authorization='';}
+  async request(method,url,body,headers={}){
+    if(new URL(url).origin!==this.#origin||!new URL(url).pathname.startsWith('/dav/'))throw Error('Unsafe calendar URL.');
+    const response=await fetch(url,{method,body,headers:{Authorization:this.#authorization,...headers},redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.any([this.#controller.signal,AbortSignal.timeout(25000)])});
+    if([401,403].includes(response.status))throw Error('Sign-in failed or access denied.');
+    if([409,412].includes(response.status))throw Error('Calendar changed on the server. Refresh before retrying.');
+    if(!response.ok)throw Error('CalDAV request failed ('+response.status+').');
+    return response;
+  }
+  async xml(method,url,body,depth='0'){
+    const response=await this.request(method,url,body,{'Content-Type':'application/xml; charset=utf-8',Depth:depth});
+    const raw=await response.text();
+    if(raw.length>8*1024*1024||/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('Unsafe or oversized XML.');
+    const doc=new DOMParser().parseFromString(raw,'application/xml');
+    if(doc.querySelector('parsererror'))throw Error('Invalid calendar response.');
+    return doc;
+  }
+  prop(url,body,depth='0'){return this.xml('PROPFIND',url,'<d:propfind xmlns:d="DAV:" xmlns:c="'+CAL+'"><d:prop>'+body+'</d:prop></d:propfind>',depth);}
+  href(from,value){return davHref(from,value,this.#origin);}
+  async discover(){
+    let source=this.#base;
+    const r=responses(await this.prop(source,'<d:current-user-principal/><c:calendar-home-set/>'))[0];
+    if(!r)throw Error('Calendar discovery returned no resources.');
+    let home=val(r,CAL,'calendar-home-set',true);
+    const principal=val(r,DAV,'current-user-principal',true);
+    if(!home&&principal){source=this.href(source,principal);const p=responses(await this.prop(source,'<c:calendar-home-set/>'))[0];home=p&&val(p,CAL,'calendar-home-set',true);}
+    if(!home)throw Error('Calendar home not found.');
+    const target=this.href(source,home);
+    const result=[];
+    for(const row of responses(await this.prop(target,'<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>','1'))){
+      const p=props(row);if(!p.some(x=>first(x,CAL,'calendar')))continue;
+      const comp=p.flatMap(x=>all(x,CAL,'comp'));if(comp.length&&!comp.some(x=>x.getAttribute('name')==='VEVENT'))continue;
+      const path=first(row,DAV,'href')?.textContent;if(path)result.push({uri:this.href(target,path),name:val(row,DAV,'displayname')??'Calendar'});
+    }
+    return result;
+  }
+  async events(collection){
+    const doc=await this.xml('REPORT',collection.uri,'<c:calendar-query xmlns:d="DAV:" xmlns:c="'+CAL+'"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"/></c:comp-filter></c:filter></c:calendar-query>','1');
+    return responses(doc).flatMap(r=>{const path=first(r,DAV,'href')?.textContent,raw=val(r,CAL,'calendar-data');return path&&raw?[parseEvent(this.href(collection.uri,path),val(r,DAV,'getetag'),raw)]:[];}).sort((a,b)=>(a.start??new Date(8640000000000000))-(b.start??new Date(8640000000000000)));
+  }
+  async save(collection,draft,existing){
+    const uid=existing?.uid??crypto.randomUUID();
+    const url=existing?.uri??new URL(uid+'.ics',collection.uri).href;
+    await this.request('PUT',url,buildEvent(draft,uid,existing),{'Content-Type':'text/calendar; charset=utf-8',...(existing?{'If-Match':existing.etag}:{'If-None-Match':'*'})});
+  }
+  async remove(e){if(!e.editable)throw Error('Advanced events are read only.');await this.request('DELETE',e.uri,undefined,{'If-Match':e.etag});}
+}
