@@ -1,0 +1,237 @@
+import 'package:flutter/material.dart';
+import 'caldav.dart';
+import 'calendar_views.dart';
+import 'recurrence.dart';
+
+class WeekBar {
+  final CalendarEvent event;
+  final int first, last, lane;
+  const WeekBar(this.event, this.first, this.last, this.lane);
+}
+
+class WeekBoard {
+  final List<WeekBar> bars;
+  final List<int> counts, hidden;
+  const WeekBoard(this.bars, this.counts, this.hidden);
+}
+
+WeekBoard layoutWeek(List<CalendarEvent> events, DateTime first,
+    {int lanes = 3}) {
+  final stop = addDays(first, 7);
+  final candidates = expandRange(events, first, stop)
+      .where((e) => overlaps(e, first, stop))
+      .toList();
+  candidates.sort((a, b) {
+    final k = (a.allDay ? 0 : 1).compareTo(b.allDay ? 0 : 1);
+    if (k != 0) return k;
+    final t = a.start!.compareTo(b.start!);
+    return t != 0 ? t : a.uri.toString().compareTo(b.uri.toString());
+  });
+  final masks = List<int>.filled(lanes, 0),
+      counts = List<int>.filled(7, 0),
+      hidden = List<int>.filled(7, 0);
+  final bars = <WeekBar>[];
+  for (final e in candidates) {
+    final cells = [
+      for (var i = 0; i < 7; i++)
+        if (overlaps(e, addDays(first, i), addDays(first, i + 1))) i
+    ];
+    if (cells.isEmpty) continue;
+    var mask = 0;
+    for (final i in cells) {
+      mask |= 1 << i;
+      counts[i]++;
+    }
+    final lane = masks.indexWhere((used) => (used & mask) == 0);
+    if (lane < 0) {
+      for (final i in cells) {
+        hidden[i]++;
+      }
+      continue;
+    }
+    masks[lane] |= mask;
+    bars.add(WeekBar(e, cells.first, cells.last, lane));
+  }
+  return WeekBoard(bars, counts, hidden);
+}
+
+class MonthBoard extends StatelessWidget {
+  final DateTime month, day;
+  final List<CalendarEvent> events;
+  final ValueChanged<DateTime> onDay;
+  final ValueChanged<CalendarEvent> onEvent;
+  final bool busy;
+  const MonthBoard(
+      {super.key,
+      required this.month,
+      required this.day,
+      required this.events,
+      required this.onDay,
+      required this.onEvent,
+      required this.busy});
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context),
+        colors = theme.colorScheme,
+        material = MaterialLocalizations.of(context);
+    final start = weekStart(month);
+    final weekCount = ((month.weekday % 7 +
+                DateUtils.getDaysInMonth(month.year, month.month)) /
+            7)
+        .ceil();
+    return Card(
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: Column(children: [
+              Row(children: [
+                IconButton(
+                    tooltip: 'Previous month',
+                    onPressed: () =>
+                        onDay(DateTime(month.year, month.month - 1)),
+                    icon: const Icon(Icons.chevron_left)),
+                Expanded(
+                    child: Text(material.formatMonthYear(month),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleLarge)),
+                IconButton(
+                    tooltip: 'Next month',
+                    onPressed: () =>
+                        onDay(DateTime(month.year, month.month + 1)),
+                    icon: const Icon(Icons.chevron_right)),
+              ]),
+              Row(
+                  children: List.generate(
+                      7,
+                      (i) => Expanded(
+                          child: Center(
+                              child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 8),
+                                  child: Text(material.narrowWeekdays[i],
+                                      style: theme.textTheme.labelMedium)))))),
+              for (var week = 0; week < weekCount; week++)
+                Builder(builder: (context) {
+                  final first = addDays(start, week * 7),
+                      board = layoutWeek(events, first);
+                  return LayoutBuilder(builder: (context, size) {
+                    final width = size.maxWidth / 7;
+                    return SizedBox(
+                        height: 200,
+                        child: Stack(children: [
+                          Positioned.fill(
+                              child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                for (var i = 0; i < 7; i++)
+                                  Expanded(
+                                      child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                              border: Border(
+                                                  top: BorderSide(
+                                                      color: colors
+                                                          .outlineVariant),
+                                                  right: i == 6
+                                                      ? BorderSide.none
+                                                      : BorderSide(
+                                                          color: colors
+                                                              .outlineVariant))),
+                                          child: InkWell(
+                                              onTap: () =>
+                                                  onDay(addDays(first, i)),
+                                              child: Column(children: [
+                                                Semantics(
+                                                    button: true,
+                                                    selected:
+                                                        DateUtils.isSameDay(day,
+                                                            addDays(first, i)),
+                                                    label:
+                                                        '${material.formatFullDate(addDays(first, i))}, ${board.counts[i]} events',
+                                                    child: Container(
+                                                        height: 44,
+                                                        alignment:
+                                                            Alignment.center,
+                                                        child: Container(
+                                                            width: 30,
+                                                            height: 30,
+                                                            alignment: Alignment
+                                                                .center,
+                                                            decoration: BoxDecoration(
+                                                                shape: BoxShape
+                                                                    .circle,
+                                                                color: DateUtils.isSameDay(
+                                                                        day,
+                                                                        addDays(
+                                                                            first,
+                                                                            i))
+                                                                    ? colors
+                                                                        .primary
+                                                                    : null,
+                                                                border: DateUtils.isSameDay(
+                                                                        DateTime.now(),
+                                                                        addDays(first, i))
+                                                                    ? Border.all(color: colors.primary)
+                                                                    : null),
+                                                            child: Text(addDays(first, i).day.toString(),
+                                                                style: TextStyle(
+                                                                    fontWeight: FontWeight.w600,
+                                                                    color: DateUtils.isSameDay(day, addDays(first, i))
+                                                                        ? colors.onPrimary
+                                                                        : addDays(first, i).month == month.month
+                                                                            ? colors.onSurface
+                                                                            : colors.onSurfaceVariant))))),
+                                                const Spacer(),
+                                                if (board.hidden[i] > 0)
+                                                  Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                              bottom: 6),
+                                                      child: Text(
+                                                          '+${board.hidden[i]}',
+                                                          style: theme.textTheme
+                                                              .labelSmall))
+                                              ]))))
+                              ])),
+                          for (final bar in board.bars)
+                            Positioned(
+                                left: width * bar.first + 1,
+                                top: 46 + bar.lane * 44,
+                                width: width * (bar.last - bar.first + 1) - 2,
+                                height: 42,
+                                child: Semantics(
+                                    label: bar.event.title,
+                                    button: true,
+                                    child: Material(
+                                        color: bar.event.allDay
+                                            ? colors.primary
+                                            : colors.secondaryContainer,
+                                        borderRadius: BorderRadius.circular(5),
+                                        child: InkWell(
+                                            onTap: busy
+                                                ? null
+                                                : () => onEvent(bar.event),
+                                            child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 4),
+                                                child: Align(
+                                                    alignment:
+                                                        Alignment.centerLeft,
+                                                    child: Text(bar.event.title,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: theme.textTheme
+                                                            .labelSmall
+                                                            ?.copyWith(
+                                                                color: bar.event.allDay
+                                                                    ? colors.onPrimary
+                                                                    : colors.onSecondaryContainer,
+                                                                fontWeight: FontWeight.w600))))))))
+                        ]));
+                  });
+                })
+            ])));
+  }
+}

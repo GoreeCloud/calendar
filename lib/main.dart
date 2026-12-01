@@ -5,6 +5,7 @@ import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
 import 'recurrence.dart';
+import 'month_board.dart';
 import 'ics_export.dart';
 
 void main() => runApp(const CalendarApp());
@@ -364,91 +365,13 @@ class _CalendarHomeState extends State<CalendarHome>
                                 'Credentials are kept in memory for this session only.',
                                 textAlign: TextAlign.center)
                           ]))))));
-  Widget calendarGrid() {
-    final theme = Theme.of(context);
-    final start = weekStart(month);
-    final labels = MaterialLocalizations.of(context).narrowWeekdays;
-    return Card(
-        child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                IconButton(
-                    tooltip: 'Previous month',
-                    onPressed: () =>
-                        setState(() => day = DateTime(day.year, day.month - 1)),
-                    icon: const Icon(Icons.chevron_left)),
-                Expanded(
-                    child: Text(
-                        MaterialLocalizations.of(context)
-                            .formatMonthYear(month),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleLarge)),
-                IconButton(
-                    tooltip: 'Next month',
-                    onPressed: () =>
-                        setState(() => day = DateTime(day.year, day.month + 1)),
-                    icon: const Icon(Icons.chevron_right)),
-              ]),
-              Row(
-                  children: labels
-                      .map((x) => Expanded(child: Center(child: Text(x))))
-                      .toList()),
-              for (var row = 0; row < 6; row++)
-                Row(children: [
-                  for (var col = 0; col < 7; col++)
-                    Expanded(child: Builder(builder: (context) {
-                      final date = DateTime(
-                          start.year, start.month, start.day + row * 7 + col);
-                      final active = DateUtils.isSameDay(date, day),
-                          today = DateUtils.isSameDay(date, DateTime.now());
-                      final count = expandRange(events, date, addDays(date, 1))
-                          .where((e) => occurs(e, date))
-                          .length;
-                      return Semantics(
-                          button: true,
-                          selected: active,
-                          label:
-                              '${MaterialLocalizations.of(context).formatFullDate(date)}, $count events',
-                          child: InkWell(
-                              borderRadius: BorderRadius.circular(18),
-                              onTap: () => setState(() => day = date),
-                              child: Container(
-                                  height: 52,
-                                  margin: const EdgeInsets.all(2),
-                                  decoration: BoxDecoration(
-                                      color: active
-                                          ? theme.colorScheme.primaryContainer
-                                          : null,
-                                      borderRadius: BorderRadius.circular(18),
-                                      border: today
-                                          ? Border.all(
-                                              color: theme.colorScheme.primary)
-                                          : null),
-                                  child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(date.day.toString(),
-                                            style: TextStyle(
-                                                fontWeight: active
-                                                    ? FontWeight.bold
-                                                    : null,
-                                                color: date.month == month.month
-                                                    ? null
-                                                    : theme.colorScheme
-                                                        .onSurfaceVariant)),
-                                        if (count > 0)
-                                          Icon(Icons.circle,
-                                              size: 6,
-                                              color: theme.colorScheme.primary)
-                                        else
-                                          const SizedBox(height: 6)
-                                      ]))));
-                    }))
-                ])
-            ])));
-  }
+  Widget calendarGrid() => MonthBoard(
+      month: month,
+      day: day,
+      events: events,
+      onDay: (d) => setState(() => day = d),
+      onEvent: edit,
+      busy: busy);
 
   Widget datePicker() {
     if (view == CalendarView.month) return calendarGrid();
