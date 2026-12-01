@@ -28,6 +28,42 @@ void main() {
             .editable,
         isFalse);
   });
+  test(
+      'copy uses independent UID and conditional creation without updating source',
+      () async {
+    final requests = <http.Request>[];
+    final c = CalDavClient(base, 'u', 'p', gateway: true,
+        client: MockClient((r) async {
+      requests.add(r);
+      return http.Response('', 201);
+    }));
+    final col = CalendarCollection(base.resolve('u/cal/'), 'Family');
+    final source = CalendarEvent(
+        col.uri.resolve('old.ics'),
+        '"old"',
+        CalendarEvent.build(
+            uid: 'old',
+            title: 'Family trip',
+            start: DateTime.utc(2026, 12, 1, 9),
+            end: DateTime.utc(2026, 12, 1, 10),
+            allDay: false,
+            description: 'Notes'));
+    await c.save(col,
+        title: source.title,
+        start: source.start!,
+        end: source.end!,
+        allDay: source.allDay,
+        description: source.description);
+    final req = requests.single;
+    expect(req.method, 'PUT');
+    expect(req.url, isNot(source.uri));
+    expect(req.headers['if-none-match'], '*');
+    expect(req.headers['if-match'], isNull);
+    final copy = CalendarEvent(req.url, '"copy"', req.body);
+    expect(copy.field('UID'), isNot(source.field('UID')));
+    expect(copy.description, source.description);
+    c.close();
+  });
   test('foreign href rejected; gateway maps absolute DAV path', () {
     final c = CalDavClient(base, 'u', 'p', gateway: true);
     expect(() => c.href(base, 'https://evil.example/a'),

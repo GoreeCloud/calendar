@@ -42,3 +42,5 @@ MIT license. Vendor adapter retains its upstream MIT notice.
 - Compact calendar-first native workspace: adaptive month rows, contextual search, direct empty-state create/refresh, reminder controls in Settings, event details as the explicit action surface.
 
 - Native view polish: separate empty-account workspace; actual miniature year calendars; short, tappable date headings; vertically scrollable time grid initially near now or 8 AM on other dates; swipe month navigation with arrow alternatives; dedicated Agenda and Upcoming titles; grouped Settings. Refresh rediscovers collections, not only their events.
+
+- Duplicate a simple editable event into its original calendar using a prefilled draft and explicit save. The copy receives a new UID and conditional create; original resources are unchanged. Advanced events are not duplicated.
