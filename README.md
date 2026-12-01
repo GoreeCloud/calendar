@@ -37,3 +37,4 @@ MIT license. Vendor adapter retains its upstream MIT notice.
 - Opt-in session-only in-app reminders for visible timed events starting within ten minutes. Foreground only, no OS notifications, no background delivery, no VALARM writes, no external transmission.
 
 - Session-only per-calendar palette customization using canonical Lagoon, Green, Amber and Neutral roles, with automatic reset. Colors apply to calendar chips, month bars and time grid without server metadata writes.
+- Explicit single-event ICS import (UTF-8, maximum 256 KiB, simple iCalendar 2.0 VEVENT only). Preview and select destination before conditional creation; duplicate UID is rejected, no overwrites, no advanced import or bulk import. Android system picker, Linux file chooser, browser file input.

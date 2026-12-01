@@ -119,6 +119,11 @@ export class CalDav {
     const doc=await this.xml('REPORT',collection.uri,'<c:calendar-query xmlns:d="DAV:" xmlns:c="'+CAL+'"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"/></c:comp-filter></c:filter></c:calendar-query>','1');
     return responses(doc).flatMap(r=>{const path=first(r,DAV,'href')?.textContent,raw=val(r,CAL,'calendar-data');return path&&raw?[parseEvent(this.href(collection.uri,path),val(r,DAV,'getetag'),raw)]:[];}).sort((a,b)=>(a.start??new Date(8640000000000000))-(b.start??new Date(8640000000000000)));
   }
+  async importSimple(collection,event){
+    if(!this.#known.has(collection.uri)||!event.editable)throw Error('Calendar import destination or event is invalid.');
+    if((await this.events(collection)).some(e=>e.uid===event.uid))throw Error('Calendar already contains this event UID. Nothing imported.');
+    await this.request('PUT',new URL(crypto.randomUUID()+'.ics',collection.uri).href,event.raw,{'Content-Type':'text/calendar; charset=utf-8','If-None-Match':'*'});
+  }
   async save(collection,draft,existing){
     const uid=existing?.uid??crypto.randomUUID();
     const url=existing?.uri??new URL(uid+'.ics',collection.uri).href;
