@@ -3,11 +3,17 @@ import 'package:flutter/material.dart';
 import 'caldav.dart';
 import 'recurrence.dart';
 
+const reminderLeadOptions = [5, 10, 15, 30, 60];
+
 String reminderKey(CalendarEvent e) =>
     '${e.uri}|${e.start?.toUtc().toIso8601String() ?? ''}';
 List<CalendarEvent> dueReminders(
-    List<CalendarEvent> events, DateTime now, Set<String> dismissed) {
-  final stop = now.add(const Duration(minutes: 10));
+    List<CalendarEvent> events, DateTime now, Set<String> dismissed,
+    {int leadMinutes = 10}) {
+  if (!reminderLeadOptions.contains(leadMinutes)) {
+    throw ArgumentError.value(leadMinutes);
+  }
+  final stop = now.add(Duration(minutes: leadMinutes));
   return expandRange(events, now, stop.add(const Duration(seconds: 1)))
       .where((e) =>
           !e.allDay &&
@@ -23,11 +29,13 @@ class ForegroundReminders extends StatefulWidget {
   final List<CalendarEvent> events;
   final ValueChanged<CalendarEvent> onEvent;
   final bool enabled;
+  final int leadMinutes;
   const ForegroundReminders(
       {super.key,
       required this.events,
       required this.onEvent,
-      this.enabled = false});
+      this.enabled = false,
+      this.leadMinutes = 10});
   @override
   State<ForegroundReminders> createState() => _ForegroundRemindersState();
 }
@@ -61,6 +69,7 @@ class _ForegroundRemindersState extends State<ForegroundReminders>
   void didUpdateWidget(covariant ForegroundReminders oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled != widget.enabled) toggle(widget.enabled);
+    if (oldWidget.leadMinutes != widget.leadMinutes) now = DateTime.now();
   }
 
   @override
@@ -87,7 +96,8 @@ class _ForegroundRemindersState extends State<ForegroundReminders>
   @override
   Widget build(BuildContext context) {
     final due = enabled && foreground
-        ? dueReminders(widget.events, now, dismissed)
+        ? dueReminders(widget.events, now, dismissed,
+            leadMinutes: widget.leadMinutes)
         : <CalendarEvent>[];
     return Column(mainAxisSize: MainAxisSize.min, children: [
       if (due.isNotEmpty)

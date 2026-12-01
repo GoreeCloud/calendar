@@ -85,6 +85,7 @@ class _CalendarHomeState extends State<CalendarHome>
   CalendarView lastCalendarView = CalendarView.month;
   bool settingsOpen = false;
   bool searchOpen = false, remindersEnabled = false;
+  int reminderLead = 10;
   int get destinationIndex => settingsOpen
       ? 3
       : view == CalendarView.agenda
@@ -212,6 +213,7 @@ class _CalendarHomeState extends State<CalendarHome>
       settingsOpen = false;
       searchOpen = false;
       remindersEnabled = false;
+      reminderLead = 10;
       view = CalendarView.month;
       lastCalendarView = CalendarView.month;
       lastSync = null;
@@ -350,11 +352,12 @@ class _CalendarHomeState extends State<CalendarHome>
         builder: (_) => EventDetails(event: e, calendarName: owner.name));
     if (!mounted) return;
     if (choice == 'edit' && e.editable) await edit(e);
+    if (choice == 'duplicate' && e.editable) await edit(e, true);
     if (choice == 'export') await exportEvent(e);
     if (choice == 'delete' && e.editable) await delete(e);
   }
 
-  Future<void> edit([CalendarEvent? e]) async {
+  Future<void> edit([CalendarEvent? e, bool duplicate = false]) async {
     if (selected == null || busy) return;
     final destination = e == null ? selected : ownerOf(collections, e);
     if (destination == null) {
@@ -378,8 +381,11 @@ class _CalendarHomeState extends State<CalendarHome>
     }
     final draft = await showDialog<EventDraft>(
         context: context,
-        builder: (_) =>
-            EventEditor(day: day, event: e, calendarName: destination.name));
+        builder: (_) => EventEditor(
+            day: day,
+            event: e,
+            calendarName: destination.name,
+            duplicate: duplicate));
     if (draft == null || !mounted) return;
     await run(() async {
       await client!.save(destination,
@@ -389,8 +395,13 @@ class _CalendarHomeState extends State<CalendarHome>
           allDay: draft.allDay,
           location: draft.location,
           description: draft.description,
-          existing: e);
-      await reload();
+          existing: duplicate ? null : e);
+      try {
+        await reload();
+      } catch (_) {
+        throw DavFailure(
+            "Event saved on server, but refresh failed. Refresh before retrying.");
+      }
     });
   }
 
@@ -570,8 +581,10 @@ class _CalendarHomeState extends State<CalendarHome>
                     .headlineSmall
                     ?.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
-            const Text(
-                'Connect an existing event calendar by refreshing, or create a new one on your CalDAV server.',
+            Text(
+                client!.nonEventCalendars > 0
+                    ? 'Connected successfully. Found ${client!.nonEventCalendars} non-event calendar(s), such as task lists. Create an event calendar or refresh.'
+                    : 'No event calendars were advertised by the server. Refresh or create a calendar.',
                 textAlign: TextAlign.center),
             const SizedBox(height: 20),
             FilledButton.icon(
@@ -650,6 +663,12 @@ class _CalendarHomeState extends State<CalendarHome>
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         settingsSection('Calendars', [
+          if (client!.lastDiscovery != null)
+            ListTile(
+                leading: const Icon(Icons.check_circle_outline),
+                title: const Text('Calendar discovery'),
+                subtitle: Text(
+                    '${collections.length} event calendars · ${client!.nonEventCalendars} other calendars · Last checked ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(client!.lastDiscovery!))}')),
           if (collections.isEmpty)
             const ListTile(
                 leading: Icon(Icons.calendar_today_outlined),
@@ -701,9 +720,23 @@ class _CalendarHomeState extends State<CalendarHome>
           SwitchListTile(
               secondary: const Icon(Icons.notifications_outlined),
               title: const Text('In-app reminders'),
-              subtitle: const Text('10 minutes before · while open'),
+              subtitle: Text('$reminderLead minutes before · while open'),
               value: remindersEnabled,
               onChanged: (v) => setState(() => remindersEnabled = v)),
+          if (remindersEnabled)
+            ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: const Text('Reminder lead time'),
+                subtitle: DropdownButton<int>(
+                    isExpanded: true,
+                    value: reminderLead,
+                    items: reminderLeadOptions
+                        .map((n) => DropdownMenuItem(
+                            value: n, child: Text('$n minutes before')))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => reminderLead = v);
+                    })),
         ]),
         if (collections.isNotEmpty)
           settingsSection('Calendar colors', [
@@ -828,7 +861,8 @@ class _CalendarHomeState extends State<CalendarHome>
                   child: ForegroundReminders(
                       events: events,
                       onEvent: showEvent,
-                      enabled: remindersEnabled)),
+                      enabled: remindersEnabled,
+                      leadMinutes: reminderLead)),
               if (settingsOpen)
                 Expanded(child: settingsView())
               else if (collections.isEmpty)
@@ -984,8 +1018,13 @@ class EventEditor extends StatefulWidget {
   final String? calendarName;
   final DateTime day;
   final CalendarEvent? event;
+  final bool duplicate;
   const EventEditor(
-      {super.key, required this.day, this.event, this.calendarName});
+      {super.key,
+      required this.day,
+      this.event,
+      this.calendarName,
+      this.duplicate = false});
   @override
   State<EventEditor> createState() => _EventEditorState();
 }
@@ -1050,11 +1089,16 @@ class _EventEditorState extends State<EventEditor> {
   @override
   Widget build(BuildContext context) => AlertDialog(
           title: Text(
-              '${widget.event == null ? 'New event' : 'Edit event'} · ${widget.calendarName ?? 'Calendar'}'),
+              '${widget.duplicate ? 'Duplicate event' : widget.event == null ? 'New event' : 'Edit event'} · ${widget.calendarName ?? 'Calendar'}'),
           content: SingleChildScrollView(
               child: SizedBox(
                   width: 440,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (widget.duplicate)
+                      const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                              "A new event will be created in this calendar. The original will remain unchanged.")),
                     TextField(
                         controller: title,
                         autofocus: true,

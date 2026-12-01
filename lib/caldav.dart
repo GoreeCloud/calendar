@@ -221,6 +221,9 @@ class CalDavClient {
   final http.Client _client;
   Uri? _calendarHome;
   Set<Uri> _knownCalendars = {};
+  int nonEventCalendars = 0;
+  DateTime? lastDiscovery;
+
   CalDavClient(this.base, this.username, this._password,
       {this.gateway = false, http.Client? client})
       : _client = client ?? http.Client() {
@@ -330,15 +333,21 @@ class CalDavClient {
   Future<List<CalendarCollection>> discover() async {
     final initial = responses(await prop(
             base, '<d:current-user-principal/><c:calendar-home-set/>'))
-        .first;
+        .firstOrNull;
+    if (initial == null) {
+      throw DavFailure('Calendar discovery returned no resources.');
+    }
     final principal =
         value(initial, 'current-user-principal', dav, nestedHref: true);
     var home = value(initial, 'calendar-home-set', cal, nestedHref: true);
     var source = base;
     if (home == null && principal != null) {
       source = href(base, principal);
-      final p = responses(await prop(source, '<c:calendar-home-set/>')).first;
-      home = value(p, 'calendar-home-set', cal, nestedHref: true);
+      final p =
+          responses(await prop(source, '<c:calendar-home-set/>')).firstOrNull;
+      if (p != null) {
+        home = value(p, 'calendar-home-set', cal, nestedHref: true);
+      }
     }
     if (home == null) {
       throw DavFailure('Server did not advertise a calendar home.');
@@ -347,26 +356,41 @@ class CalDavClient {
     if (!target.path.endsWith("/")) {
       throw DavFailure("Unexpected calendar home path.");
     }
-    _calendarHome = target;
     final doc = await prop(target,
         '<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>',
         depth: '1');
     final result = <CalendarCollection>[];
+    final seen = <Uri>{};
+    var skipped = 0;
     for (final r in responses(doc)) {
       final p = successfulProps(r);
       if (!p.any((x) => first(x, 'calendar', cal) != null)) continue;
+      final path = first(r, 'href', dav)?.innerText;
+      if (path == null || path.isEmpty) {
+        throw DavFailure('Calendar collection has no resource URL.');
+      }
+      final uri = href(target, path);
+      if (!uri.path.endsWith('/') ||
+          !uri.path.startsWith(target.path) ||
+          uri.pathSegments.any((segment) => segment.contains('/'))) {
+        throw DavFailure('Unexpected calendar collection path.');
+      }
+      if (!seen.add(uri)) continue;
       final components = p.expand((x) => elements(x, 'comp', cal)).toList();
       if (components.isNotEmpty &&
-          !components.any((x) => x.getAttribute('name') == 'VEVENT')) {
+          !components
+              .any((x) => x.getAttribute('name')?.toUpperCase() == 'VEVENT')) {
+        skipped++;
         continue;
       }
-      final path = first(r, 'href', dav)?.innerText;
-      if (path != null) {
-        result.add(CalendarCollection(
-            href(target, path), value(r, 'displayname', dav) ?? 'Calendar'));
-      }
+      final name = value(r, 'displayname', dav)?.trim();
+      result.add(CalendarCollection(
+          uri, name == null || name.isEmpty ? 'Calendar' : name));
     }
+    _calendarHome = target;
     _knownCalendars = result.map((c) => c.uri).toSet();
+    nonEventCalendars = skipped;
+    lastDiscovery = DateTime.now();
     return result;
   }
 
