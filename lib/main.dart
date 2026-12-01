@@ -12,6 +12,8 @@ import 'ics_export.dart';
 import 'ics_import.dart';
 import 'event_details.dart';
 import 'foreground_reminders.dart';
+import 'offline_screen.dart';
+import 'offline_schedule.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -510,6 +512,15 @@ class _CalendarHomeState extends State<CalendarHome>
                             FilledButton(
                                 onPressed: busy ? null : login,
                                 child: Text(busy ? 'Connecting…' : 'Sign in')),
+                            if (!kIsWeb)
+                              TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                              builder: (_) =>
+                                                  const OfflineScreen())),
+                                  child: const Text('Open offline schedule')),
                             const SizedBox(height: 12),
                             const Text(
                                 'Credentials are kept in memory for this session only.',
@@ -818,6 +829,39 @@ class _CalendarHomeState extends State<CalendarHome>
                                 }
                               });
                             })),
+          ]),
+        if (!kIsWeb)
+          settingsSection('Offline access', [
+            ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('Export encrypted schedule'),
+                subtitle: const Text(
+                    'Visible calendars only · separate passphrase · read only'),
+                onTap: busy || lastSync == null
+                    ? null
+                    : () async {
+                        try {
+                          final entries = <OfflineEntry>[];
+                          for (final e in events) {
+                            final owner = ownerOf(collections, e);
+                            if (owner == null || !visible.contains(owner.uri)) {
+                              continue;
+                            }
+                            final entry = offlineEntry(e, owner.name);
+                            if (entry != null) entries.add(entry);
+                          }
+                          final data = encodeOffline(entries, lastSync!);
+                          await Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => OfflineScreen(exportData: data)));
+                        } catch (_) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text(
+                                        'Unable to prepare bounded offline schedule.')));
+                          }
+                        }
+                      }),
           ]),
         settingsSection('Account and privacy', [
           const ListTile(
