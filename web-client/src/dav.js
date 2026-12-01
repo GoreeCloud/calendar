@@ -39,11 +39,17 @@ export function declaredAttendees(body){
  }
  return [...result];
 }
+export function simpleReminder(body){
+ const a=body.indexOf('BEGIN:VALARM'),b=body.indexOf('END:VALARM');
+ if(a<0||b<=a||body.filter(l=>l==='BEGIN:VALARM').length!==1||body.filter(l=>l==='END:VALARM').length!==1)return null;
+ const fields=body.slice(a+1,b),triggers=fields.filter(l=>/^TRIGGER:-PT(5|10|15|30|60)M$/.test(l));
+ return fields.length===3&&fields.filter(l=>l==='ACTION:DISPLAY').length===1&&fields.filter(l=>l.startsWith('DESCRIPTION:')).length===1&&triggers.length===1?Number(triggers[0].slice(11,-1)):null;
+}
 export function parseEvent(uri,etag,raw){
   const lines=raw.replace(/\r?\n[ \t]/g,'').split(/\r?\n/).filter(Boolean);
   const i=lines.indexOf('BEGIN:VEVENT'),j=lines.indexOf('END:VEVENT',i);
   const body=i>=0&&j>i?lines.slice(i+1,j):[];
-  const field=name=>{const l=body.find(x=>x.split(':')[0].split(';')[0].toUpperCase()===name);return l?.slice(l.indexOf(':')+1);};
+  const top=[];let depth=0;for(const line of body){if(line.startsWith('BEGIN:')){depth++;continue;}if(line.startsWith('END:')){depth--;continue;}if(depth===0)top.push(line);}const field=name=>{const l=top.find(x=>x.split(':')[0].split(';')[0].toUpperCase()===name);return l?.slice(l.indexOf(':')+1);};
   const start=parseDate(field('DTSTART')),end=parseDate(field('DTEND'));
   const allDay=/^\d{8}$/.test(field('DTSTART')??'');
   const allowed=new Set(['UID','DTSTAMP','DTSTART','DTEND','SUMMARY','DESCRIPTION','LOCATION','SEQUENCE']);
@@ -52,18 +58,24 @@ export function parseEvent(uri,etag,raw){
   const editable=typeof etag==='string'&&/^"[^"]+"$/.test(etag)&&!!start&&!!end&&end>start&&allDay===/^\d{8}$/.test(field('DTEND')??'')&&new Set(keys).size===keys.length&&!!field('UID')&&lines.filter(l=>l==='BEGIN:VEVENT').length===1&&
     outside.every(l=>['BEGIN:VCALENDAR','END:VCALENDAR','CALSCALE:GREGORIAN'].includes(l)||l.startsWith('VERSION:')||l.startsWith('PRODID:'))&&
     body.every(l=>allowed.has(l.split(':')[0])||(allDay&&['DTSTART;VALUE=DATE','DTEND;VALUE=DATE'].includes(l.split(':')[0])));
-  return {uri,etag,raw,start,end,allDay,editable,attendees:lines.filter(l=>l==='BEGIN:VEVENT').length===1?declaredAttendees(body):[],recurring:!!(field('RRULE')||field('RDATE')||field('RECURRENCE-ID')),uid:field('UID'),sequence:Number(field('SEQUENCE')??0),title:unescapeText(field('SUMMARY')??'(Untitled event)'),description:unescapeText(field('DESCRIPTION')??''),location:unescapeText(field('LOCATION')??''),rawStart:field('DTSTART')};
+  return {uri,etag,raw,start,end,allDay,editable,reminderMinutes:lines.filter(l=>l==="BEGIN:VEVENT").length===1?simpleReminder(body):null,rule:field("RRULE"),attendees:lines.filter(l=>l==='BEGIN:VEVENT').length===1?declaredAttendees(body):[],recurring:!!(field('RRULE')||field('RDATE')||field('RECURRENCE-ID')),uid:field('UID'),sequence:Number(field('SEQUENCE')??0),title:unescapeText(field('SUMMARY')??'(Untitled event)'),description:unescapeText(field('DESCRIPTION')??''),location:unescapeText(field('LOCATION')??''),rawStart:field('DTSTART')};
 }
 const two=n=>String(n).padStart(2,'0');
 export function dateKey(d){return String(d.getFullYear()).padStart(4,'0')+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());}
 export function dateInput(d){return dateKey(d)+'T'+two(d.getHours())+':'+two(d.getMinutes());}
 const stamp=(d,allDay)=>allDay?dateKey(d).replaceAll('-',''):d.toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
 export function fold(line){let result='',count=0;const enc=new TextEncoder();for(const ch of line){const n=enc.encode(ch).length;if(count+n>75){result+='\r\n ';count=1;}result+=ch;count+=n;}return result;}
-export function buildEvent({title,start,end,allDay,description='',location=''},uid,existing){
+export function validateNewOptions({repeat=null,interval=1,count=2,alarm=null,allDay,start,end},existing){
+ if(existing&&(repeat!==null||alarm!==null))throw Error('Repeat and reminder options are available for new events only.');
+ if(repeat!==null&&(!['DAILY','WEEKLY'].includes(repeat)||!Number.isInteger(interval)||interval<1||interval>12||!Number.isInteger(count)||count<2||count>365||end-start>31*86400000))throw Error('Choose a valid daily or weekly repeat with 2–365 occurrences.');
+ if(alarm!==null&&(allDay||![5,10,15,30,60].includes(alarm)))throw Error('Choose a supported timed reminder.');
+}
+export function buildEvent({title,start,end,allDay,description='',location='',repeat=null,interval=1,count=2,alarm=null},uid,existing){
+ validateNewOptions({repeat,interval,count,alarm,allDay,start,end},existing);
   if(!title.trim()||!Number.isFinite(+start)||!Number.isFinite(+end)||+end<=+start)throw Error('Enter a title and an end after the start.');
   if(existing&&!existing.editable)throw Error('Advanced events are read only.');
   const t=allDay?';VALUE=DATE':'';
-  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//GoreeCloud//Calendar//EN','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+escapeText(uid),'DTSTAMP:'+stamp(new Date(),false),'DTSTART'+t+':'+stamp(start,allDay),'DTEND'+t+':'+stamp(end,allDay),'SUMMARY:'+escapeText(title),'DESCRIPTION:'+escapeText(description),'LOCATION:'+escapeText(location),'SEQUENCE:'+(existing?existing.sequence+1:0),'END:VEVENT','END:VCALENDAR'].map(fold).join('\r\n')+'\r\n';
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//GoreeCloud//Calendar//EN','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+escapeText(uid),'DTSTAMP:'+stamp(new Date(),false),'DTSTART'+t+':'+stamp(start,allDay),'DTEND'+t+':'+stamp(end,allDay),'SUMMARY:'+escapeText(title),'DESCRIPTION:'+escapeText(description),'LOCATION:'+escapeText(location),'SEQUENCE:'+(existing?existing.sequence+1:0),...(repeat?['RRULE:FREQ='+repeat+';INTERVAL='+interval+';COUNT='+count]:[]),...(alarm?['BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-PT'+alarm+'M','DESCRIPTION:Calendar reminder','END:VALARM']:[]),'END:VEVENT','END:VCALENDAR'].map(fold).join('\r\n')+'\r\n';
 }
 export function calendarName(value){
  const name=value.trim();

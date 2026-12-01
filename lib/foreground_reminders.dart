@@ -13,13 +13,14 @@ List<CalendarEvent> dueReminders(
   if (!reminderLeadOptions.contains(leadMinutes)) {
     throw ArgumentError.value(leadMinutes);
   }
-  final stop = now.add(Duration(minutes: leadMinutes));
+  final stop = now.add(const Duration(minutes: 60));
   return expandRange(events, now, stop.add(const Duration(seconds: 1)))
       .where((e) =>
           !e.allDay &&
           e.start != null &&
           !e.start!.isBefore(now) &&
-          !e.start!.isAfter(stop) &&
+          !e.start!.isAfter(
+              now.add(Duration(minutes: e.reminderMinutes ?? leadMinutes))) &&
           !dismissed.contains(reminderKey(e)))
       .toList()
     ..sort((a, b) => a.start!.compareTo(b.start!));
