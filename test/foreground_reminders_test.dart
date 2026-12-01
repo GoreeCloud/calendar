@@ -15,6 +15,21 @@ CalendarEvent e(String id, DateTime start, {bool allDay = false}) =>
                 : start.add(const Duration(hours: 1)),
             allDay: allDay));
 void main() {
+  test('configurable lead time includes exact boundary and preserves dismissal',
+      () {
+    final now = DateTime(2026, 12, 1, 9);
+    final a = e('a', now.add(const Duration(minutes: 15))),
+        b = e('b', now.add(const Duration(minutes: 30))),
+        c = e('c', now.add(const Duration(minutes: 31)));
+    expect(dueReminders([a, b, c], now, {}, leadMinutes: 5), isEmpty);
+    expect(
+        dueReminders([a, b, c], now, {reminderKey(a)}, leadMinutes: 30)
+            .map((e) => e.title),
+        ['b']);
+    expect(
+        () => dueReminders([], now, {}, leadMinutes: 0), throwsArgumentError);
+  });
+
   test(
       'only upcoming visible timed events within ten minutes; dismiss exact occurrence',
       () {
