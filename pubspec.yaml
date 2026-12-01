@@ -1,7 +1,7 @@
 name: goreecloud_calendar
 description: Self-hosted CalDAV calendar for web, Android and Linux.
 publish_to: none
-version: 0.1.8+9
+version: 0.1.9+10
 environment:
   sdk: '>=3.6.2 <4.0.0'
 dependencies:
