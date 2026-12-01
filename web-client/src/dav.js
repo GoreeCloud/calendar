@@ -121,7 +121,7 @@ export class CalDav {
   }
   async importSimple(collection,event){
     if(!this.#known.has(collection.uri)||!event.editable)throw Error('Calendar import destination or event is invalid.');
-    if((await this.events(collection)).some(e=>e.uid===event.uid))throw Error('Calendar already contains this event UID. Nothing imported.');
+    if((await this.events(collection)).some(e=>unescapeText(e.uid??'')===unescapeText(event.uid)))throw Error('Calendar already contains this event UID. Nothing imported.');
     await this.request('PUT',new URL(crypto.randomUUID()+'.ics',collection.uri).href,event.raw,{'Content-Type':'text/calendar; charset=utf-8','If-None-Match':'*'});
   }
   async save(collection,draft,existing){

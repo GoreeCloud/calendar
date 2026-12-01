@@ -444,9 +444,10 @@ class CalDavClient {
     if (!_knownCalendars.contains(c.uri) || !event.editable) {
       throw DavFailure('Calendar import destination or event is invalid.');
     }
-    final uid = event.field('UID')!;
+    final uid = CalendarEvent.unescape(event.field('UID')!);
     final existing = await events(c);
-    if (existing.any((e) => e.field('UID') == uid)) {
+    if (existing
+        .any((e) => CalendarEvent.unescape(e.field('UID') ?? '') == uid)) {
       throw DavFailure(
           'Calendar already contains this event UID. Nothing imported.');
     }

@@ -52,7 +52,7 @@ function App(){
     const event=parseImport(new Uint8Array(await file.arrayBuffer()));
     if(!window.confirm('Import "'+event.title+'" into '+target.name+'? Existing events are not overwritten.'))return;
     await client.importSimple(target,event);
-    const next=[...new Set([...visible,target.uri])];setVisible(next);acceptEvents(await loadVisible(calendars,next,x=>client.events(x)));
+    const next=[...new Set([...visible,target.uri])];setVisible(next);try{acceptEvents(await loadVisible(calendars,next,x=>client.events(x)));}catch{throw Error("Calendar import accepted by server, but refresh failed. Refresh before retrying.");}
    });
  }
  function open(e=null){if(e){const destination=ownerOf(calendars,e);if(!destination){setError("Calendar owner could not be verified.");return;}setDetails({event:e,destination});return;}const destination=e?ownerOf(calendars,e):selected;if(!destination){setError("Calendar owner could not be verified.");return;}setEditing({event:e,destination});}

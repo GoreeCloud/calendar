@@ -24,6 +24,20 @@ CalendarEvent parseImport(Uint8List bytes) {
       Uri.parse('https://fixture.invalid/import.ics'), '"import"', raw);
   final lines = event.lines.where((l) => l.isNotEmpty).toList();
   final uid = event.field('UID') ?? '';
+  final eventIndex = lines.indexOf('BEGIN:VEVENT');
+  final endIndex = lines.indexOf('END:VEVENT');
+  final validEnvelope = eventIndex > 0 &&
+      endIndex > eventIndex &&
+      endIndex == lines.length - 2 &&
+      lines.sublist(1, eventIndex).every((l) =>
+          l == 'VERSION:2.0' ||
+          l.startsWith('PRODID:') ||
+          l == 'CALSCALE:GREGORIAN') &&
+      lines.where((l) => l.startsWith('PRODID:')).length == 1 &&
+      lines.where((l) => l == 'CALSCALE:GREGORIAN').length <= 1;
+  final stamp = event.field('DTSTAMP');
+  final sequence = event.field('SEQUENCE');
+
   if (lines.isEmpty ||
       lines.first != 'BEGIN:VCALENDAR' ||
       lines.last != 'END:VCALENDAR' ||
@@ -31,6 +45,13 @@ CalendarEvent parseImport(Uint8List bytes) {
       lines.where((l) => l == 'END:VCALENDAR').length != 1 ||
       lines.where((l) => l == 'END:VEVENT').length != 1 ||
       lines.where((l) => l == 'VERSION:2.0').length != 1 ||
+      !validEnvelope ||
+      stamp == null ||
+      !stamp.endsWith('Z') ||
+      CalendarEvent.date(stamp) == null ||
+      (sequence != null &&
+          (!RegExp(r'^\d{1,10}$').hasMatch(sequence) ||
+              int.parse(sequence) > 2147483647)) ||
       !event.editable ||
       uid.isEmpty ||
       uid.length > 255 ||

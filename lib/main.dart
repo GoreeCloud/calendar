@@ -298,7 +298,12 @@ class _CalendarHomeState extends State<CalendarHome>
       await client!.importSimple(target, event);
       if (!mounted) return;
       setState(() => visible.add(target.uri));
-      await reload();
+      try {
+        await reload();
+      } catch (_) {
+        throw DavFailure(
+            "Calendar import accepted by server, but refresh failed. Refresh before retrying.");
+      }
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Event imported.')));
