@@ -5,6 +5,7 @@ import './tokens.css';
 import MonthBoard from './MonthBoard.jsx';
 import {loadVisible,ownerOf,calendarTone} from './calendar-overlay.js';
 import TimeGrid from './TimeGrid.jsx';
+import ForegroundReminders from './ForegroundReminders.jsx';
 import {downloadResource} from './ics-export.js';
 import './style.css';
 import {expandRange} from './recurrence.js';
@@ -47,6 +48,7 @@ function App(){
   {error&&<p role="alert" className="error">{error}</p>}
   {!client?<section className="login panel"><h1>Your time. Your cloud.</h1><p>Sign in to your existing Radicale account. Your calendar stays on your server.</p><form onSubmit={signIn}><label>Username<input name="user" autoComplete="username" required maxLength="250"/></label><label>Password<input name="password" type="password" autoComplete="current-password" required maxLength="1000"/></label><button className="primary" disabled={busy}>{busy?'Connecting…':'Sign in'}</button></form><small>Credentials are held only in memory during this session.</small></section>:
   <div className="workspace"><div className="toolbar"><label>New event destination<select value={selected?.uri??''} disabled={busy} onChange={e=>select(e.target.value)}>{!calendars.length&&<option value="">No event calendars</option>}{calendars.map(c=><option key={c.uri} value={c.uri}>{c.name}</option>)}</select></label><button disabled={busy} onClick={refreshCalendars}>Refresh calendars</button><button disabled={busy} onClick={()=>{setError('');setManaging({rename:false});}}>Create calendar</button>{selected&&<button disabled={busy} onClick={()=>{setError('');setManaging({rename:true});}}>Rename calendar</button>}<label>View<select value={view} onChange={e=>setView(e.target.value)}>{['Day','Week','Month','Year','Agenda','Schedule'].map(v=><option key={v}>{v}</option>)}</select></label><label>Search events<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Title, location, notes"/></label><button className="primary" disabled={!selected||busy} onClick={()=>open()}>＋ New event</button></div>
+  <ForegroundReminders events={events} onEvent={open}/>
   <div className="calendar-filters" aria-label="Visible calendars">{calendars.map((c,i)=><button className={"calendar-filter tone-"+(i%4)} key={c.uri} aria-pressed={visible.includes(c.uri)} disabled={busy} onClick={()=>toggleCalendar(c.uri)}><span aria-hidden="true">●</span> {c.name}</button>)}</div>
   <div className="toolbar"><label><input type="checkbox" checked={autoSync} disabled={busy} onChange={e=>setAutoSync(e.target.checked)}/> Auto-refresh (5 min)</label><small>{lastSync?'Last sync: '+lastSync.toLocaleString():'Not yet synchronized'}</small></div><div aria-live="polite" className="progress">{busy?'Synchronizing…':''}</div><div className={'layout '+(!showPicker?'agenda':'')}>
   {showPicker&&view==='Month'&&<MonthBoard month={month} day={day} events={events} busy={busy} onDay={setDay} onEvent={open} tone={e=>calendarTone(calendars,e)}/>}

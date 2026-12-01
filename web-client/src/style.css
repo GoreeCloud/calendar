@@ -253,3 +253,5 @@
 .time-cols-8.time-lane-7{left:87.5%;width:12.5%}
 
 .time-block[class*="tone-"],.timeline-allday button[class*="tone-"]{background:color-mix(in srgb,var(--event-tone) 16%,var(--gc-surface));border-inline-start:3px solid var(--event-tone);color:var(--gc-text)}.timeline-allday,.timeline-hours>div:first-child{height:244px}
+
+.reminder-strip{padding:6px 0}.reminder-alert{display:flex;gap:6px;align-items:center}.reminder-alert button:first-child{flex:1;text-align:left;overflow-wrap:anywhere;background:var(--gc-brand-container);color:var(--gc-on-brand-container)}
