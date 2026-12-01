@@ -6,6 +6,8 @@ import 'caldav.dart';
 import 'calendar_views.dart';
 import 'recurrence.dart';
 import 'month_board.dart';
+import 'calendar_overlay.dart';
+import 'time_grid.dart';
 import 'ics_export.dart';
 
 void main() => runApp(const CalendarApp());
@@ -71,6 +73,7 @@ class _CalendarHomeState extends State<CalendarHome>
   CalDavClient? client;
   List<CalendarCollection> collections = [];
   List<CalendarEvent> events = [];
+  Set<Uri> visible = {};
   CalendarCollection? selected;
   bool busy = false;
   CalendarView view = CalendarView.month;
@@ -128,6 +131,7 @@ class _CalendarHomeState extends State<CalendarHome>
             client = c;
             collections = calendars;
             selected = calendars.firstOrNull;
+            visible = {if (selected != null) selected!.uri};
             events = [];
             password.clear();
           });
@@ -139,7 +143,7 @@ class _CalendarHomeState extends State<CalendarHome>
       });
   Future<void> reload() async {
     if (client == null || selected == null) return;
-    final list = await client!.events(selected!);
+    final list = await loadVisible(collections, visible, client!.events);
     list.sort((a, b) =>
         (a.start ?? DateTime(9999)).compareTo(b.start ?? DateTime(9999)));
     if (mounted) {
@@ -164,6 +168,7 @@ class _CalendarHomeState extends State<CalendarHome>
     setState(() {
       client = null;
       collections = [];
+      visible = {};
       events = [];
       selected = null;
       error = null;
@@ -184,6 +189,7 @@ class _CalendarHomeState extends State<CalendarHome>
         setState(() {
           collections = updated;
           selected = target;
+          visible = visible.intersection(updated.map((c) => c.uri).toSet());
           events = [];
           lastSync = null;
         });
@@ -218,6 +224,8 @@ class _CalendarHomeState extends State<CalendarHome>
         setState(() {
           collections = updated;
           selected = found;
+          visible = visible.intersection(updated.map((c) => c.uri).toSet())
+            ..add(found.uri);
           events = [];
           lastSync = null;
         });
@@ -255,6 +263,11 @@ class _CalendarHomeState extends State<CalendarHome>
 
   Future<void> edit([CalendarEvent? e]) async {
     if (selected == null || busy) return;
+    final destination = e == null ? selected : ownerOf(collections, e);
+    if (destination == null) {
+      setState(() => error = "Calendar owner could not be verified.");
+      return;
+    }
     if (e != null && !e.editable) {
       await showDialog<void>(
           context: context,
@@ -271,10 +284,12 @@ class _CalendarHomeState extends State<CalendarHome>
       return;
     }
     final draft = await showDialog<EventDraft>(
-        context: context, builder: (_) => EventEditor(day: day, event: e));
+        context: context,
+        builder: (_) =>
+            EventEditor(day: day, event: e, calendarName: destination.name));
     if (draft == null || !mounted) return;
     await run(() async {
-      await client!.save(selected!,
+      await client!.save(destination,
           title: draft.title,
           start: draft.start,
           end: draft.end,
@@ -287,11 +302,17 @@ class _CalendarHomeState extends State<CalendarHome>
   }
 
   Future<void> delete(CalendarEvent e) async {
+    final owner = ownerOf(collections, e);
+    if (owner == null) {
+      setState(() => error = "Calendar owner could not be verified.");
+      return;
+    }
     final yes = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
                 title: const Text('Delete event?'),
-                content: Text('This removes ${e.title} from the server.'),
+                content: Text(
+                    'This removes ${e.title} from ${owner.name} on the server.'),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(ctx, false),
@@ -371,6 +392,7 @@ class _CalendarHomeState extends State<CalendarHome>
       events: events,
       onDay: (d) => setState(() => day = d),
       onEvent: edit,
+      tone: (e) => calendarTone(collections, e),
       busy: busy);
 
   Widget datePicker() {
@@ -419,23 +441,14 @@ class _CalendarHomeState extends State<CalendarHome>
                             setState(() => day = selected);
                           }
                         })),
-              if (view == CalendarView.week)
-                for (var i = 0; i < 7; i++)
-                  Builder(builder: (context) {
-                    final d = addDays(first, i);
-                    final count = expandRange(events, d, addDays(d, 1))
-                        .where((e) => occurs(e, d))
-                        .length;
-                    return ListTile(
-                        title: Text(material.formatFullDate(d)),
-                        subtitle: Text('$count event(s)'),
-                        selected: DateUtils.isSameDay(d, day),
-                        onTap: () => setState(() {
-                              day = d;
-                              view = CalendarView.day;
-                            }),
-                        trailing: const Icon(Icons.chevron_right));
-                  }),
+              if (view == CalendarView.week || view == CalendarView.day)
+                TimeGrid(
+                    events: events,
+                    day: day,
+                    week: view == CalendarView.week,
+                    tone: (e) => calendarTone(collections, e),
+                    busy: busy,
+                    onEvent: edit),
               if (view == CalendarView.year)
                 for (var row = 0; row < 4; row++)
                   Row(children: [
@@ -501,15 +514,8 @@ class _CalendarHomeState extends State<CalendarHome>
                 leading: Icon(
                     e.allDay ? Icons.event_outlined : Icons.schedule_outlined),
                 title: Text(e.title),
-                subtitle: Text((e.start == null
-                        ? 'Advanced date: ${e.field('DTSTART') ?? 'Unknown'}'
-                        : MaterialLocalizations.of(context)
-                                .formatShortDate(e.start!) +
-                            (e.allDay
-                                ? ' · All day'
-                                : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(e.start!))}')) +
-                    (e.editable ? '' : ' · Read only') +
-                    (e.location.isEmpty ? '' : '\n${e.location}')),
+                subtitle: Text(
+                    '${e.start == null ? 'Advanced date: ${e.field('DTSTART') ?? 'Unknown'}' : MaterialLocalizations.of(context).formatShortDate(e.start!) + (e.allDay ? ' · All day' : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(e.start!))}')} · ${ownerOf(collections, e)?.name ?? 'Unknown calendar'}${e.editable ? '' : ' · Read only'}${e.location.isEmpty ? '' : '\n${e.location}'}'),
                 onTap: busy ? null : () => edit(e),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
@@ -591,7 +597,10 @@ class _CalendarHomeState extends State<CalendarHome>
                           const Text(
                               'No event calendars found. Create a calendar to get started.'),
                         if (collections.isNotEmpty)
+                          const Text("New event destination"),
+                        if (collections.isNotEmpty)
                           DropdownButton<CalendarCollection>(
+                              hint: const Text("New event destination"),
                               value: selected,
                               items: collections
                                   .map((c) => DropdownMenuItem(
@@ -602,10 +611,7 @@ class _CalendarHomeState extends State<CalendarHome>
                                   : (c) {
                                       setState(() {
                                         selected = c;
-                                        events = [];
-                                        lastSync = null;
                                       });
-                                      run(reload);
                                     }),
                         IconButton(
                             tooltip: 'Refresh calendars',
@@ -652,6 +658,38 @@ class _CalendarHomeState extends State<CalendarHome>
                                                 }),
                                             icon: const Icon(Icons.close))))),
                       ])),
+              if (collections.isNotEmpty)
+                SizedBox(
+                    height: 54,
+                    child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        children: [
+                          for (final c in collections)
+                            Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: FilterChip(
+                                    label: Text(c.name),
+                                    selected: visible.contains(c.uri),
+                                    avatar: Icon(Icons.circle,
+                                        size: 14,
+                                        color: calendarColor(context,
+                                            collections.indexOf(c) % 4)),
+                                    onSelected: busy
+                                        ? null
+                                        : (checked) {
+                                            setState(() {
+                                              if (checked) {
+                                                visible.add(c.uri);
+                                              } else {
+                                                visible.remove(c.uri);
+                                              }
+                                              events = [];
+                                              lastSync = null;
+                                            });
+                                            run(reload);
+                                          }))
+                        ])),
               Expanded(
                   child: LayoutBuilder(
                       builder: (context, c) => SingleChildScrollView(
@@ -680,9 +718,11 @@ class EventDraft {
 }
 
 class EventEditor extends StatefulWidget {
+  final String? calendarName;
   final DateTime day;
   final CalendarEvent? event;
-  const EventEditor({super.key, required this.day, this.event});
+  const EventEditor(
+      {super.key, required this.day, this.event, this.calendarName});
   @override
   State<EventEditor> createState() => _EventEditorState();
 }
@@ -746,7 +786,8 @@ class _EventEditorState extends State<EventEditor> {
           : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(dt))}');
   @override
   Widget build(BuildContext context) => AlertDialog(
-          title: Text(widget.event == null ? 'New event' : 'Edit event'),
+          title: Text(
+              '${widget.event == null ? 'New event' : 'Edit event'} · ${widget.calendarName ?? 'Calendar'}'),
           content: SingleChildScrollView(
               child: SizedBox(
                   width: 440,

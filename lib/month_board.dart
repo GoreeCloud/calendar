@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
 import 'recurrence.dart';
@@ -55,7 +56,14 @@ WeekBoard layoutWeek(List<CalendarEvent> events, DateTime first,
   return WeekBoard(bars, counts, hidden);
 }
 
+Color calendarColor(BuildContext context, int tone) {
+  final c =
+      GoreeCloudPalette.forAppearance(brightness: Theme.of(context).brightness);
+  return [c.brand, c.role("positive"), c.role("warning"), c.outline][tone % 4];
+}
+
 class MonthBoard extends StatelessWidget {
+  final int Function(CalendarEvent)? tone;
   final DateTime month, day;
   final List<CalendarEvent> events;
   final ValueChanged<DateTime> onDay;
@@ -68,7 +76,8 @@ class MonthBoard extends StatelessWidget {
       required this.events,
       required this.onDay,
       required this.onEvent,
-      required this.busy});
+      required this.busy,
+      this.tone});
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context),
@@ -203,9 +212,10 @@ class MonthBoard extends StatelessWidget {
                                     label: bar.event.title,
                                     button: true,
                                     child: Material(
-                                        color: bar.event.allDay
-                                            ? colors.primary
-                                            : colors.secondaryContainer,
+                                        color: Color.alphaBlend(
+                                            calendarColor(context, tone?.call(bar.event) ?? 0)
+                                                .withValues(alpha: 0.20),
+                                            colors.surface),
                                         borderRadius: BorderRadius.circular(5),
                                         child: InkWell(
                                             onTap: busy
@@ -220,15 +230,9 @@ class MonthBoard extends StatelessWidget {
                                                         Alignment.centerLeft,
                                                     child: Text(bar.event.title,
                                                         maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: theme.textTheme
-                                                            .labelSmall
-                                                            ?.copyWith(
-                                                                color: bar.event.allDay
-                                                                    ? colors.onPrimary
-                                                                    : colors.onSecondaryContainer,
-                                                                fontWeight: FontWeight.w600))))))))
+                                                        overflow:
+                                                            TextOverflow.ellipsis,
+                                                        style: theme.textTheme.labelSmall?.copyWith(color: colors.onSurface, fontWeight: FontWeight.w600))))))))
                         ]));
                   });
                 })
