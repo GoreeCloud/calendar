@@ -85,6 +85,7 @@ class _CalendarHomeState extends State<CalendarHome>
   CalendarView lastCalendarView = CalendarView.month;
   bool settingsOpen = false;
   bool searchOpen = false, remindersEnabled = false;
+  int reminderLead = 10;
   int get destinationIndex => settingsOpen
       ? 3
       : view == CalendarView.agenda
@@ -212,6 +213,7 @@ class _CalendarHomeState extends State<CalendarHome>
       settingsOpen = false;
       searchOpen = false;
       remindersEnabled = false;
+      reminderLead = 10;
       view = CalendarView.month;
       lastCalendarView = CalendarView.month;
       lastSync = null;
@@ -709,9 +711,23 @@ class _CalendarHomeState extends State<CalendarHome>
           SwitchListTile(
               secondary: const Icon(Icons.notifications_outlined),
               title: const Text('In-app reminders'),
-              subtitle: const Text('10 minutes before · while open'),
+              subtitle: Text('$reminderLead minutes before · while open'),
               value: remindersEnabled,
               onChanged: (v) => setState(() => remindersEnabled = v)),
+          if (remindersEnabled)
+            ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: const Text('Reminder lead time'),
+                subtitle: DropdownButton<int>(
+                    isExpanded: true,
+                    value: reminderLead,
+                    items: reminderLeadOptions
+                        .map((n) => DropdownMenuItem(
+                            value: n, child: Text('$n minutes before')))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => reminderLead = v);
+                    })),
         ]),
         if (collections.isNotEmpty)
           settingsSection('Calendar colors', [
@@ -836,7 +852,8 @@ class _CalendarHomeState extends State<CalendarHome>
                   child: ForegroundReminders(
                       events: events,
                       onEvent: showEvent,
-                      enabled: remindersEnabled)),
+                      enabled: remindersEnabled,
+                      leadMinutes: reminderLead)),
               if (settingsOpen)
                 Expanded(child: settingsView())
               else if (collections.isEmpty)
