@@ -28,6 +28,6 @@ For web, build React into web-client/dist with the above command and use Docker 
 Native clients use the configured HTTPS Radicale endpoint directly. Web uses its own origin at /dav/. Sign out clears the session; no persistent credentials or offline data are stored. Never commit credentials, user calendars or debug dumps.
 
 ## Remaining acceptance
-Real Radicale disposable-account roundtrip, protected CI, physical Android and Linux accessibility testing, signed distribution, recurrence/timezone fidelity, alarms, offline encrypted sync, verified MIPS integration and production deployment. No migration or server replacement.
+Combined feature acceptance, hosted CI, physical Android and Linux accessibility testing, signed distribution, recurrence/timezone fidelity, alarms, offline encrypted sync, verified MIPS integration and production deployment. No migration or server replacement.
 
 MIT license. Vendor adapter retains its upstream MIT notice.
