@@ -9,6 +9,7 @@ import 'month_board.dart';
 import 'calendar_overlay.dart';
 import 'time_grid.dart';
 import 'ics_export.dart';
+import 'ics_import.dart';
 import 'event_details.dart';
 import 'foreground_reminders.dart';
 
@@ -76,6 +77,7 @@ class _CalendarHomeState extends State<CalendarHome>
   List<CalendarCollection> collections = [];
   List<CalendarEvent> events = [];
   Set<Uri> visible = {};
+  Map<Uri, int> colorOverrides = {};
   CalendarCollection? selected;
   bool busy = false;
   CalendarView view = CalendarView.month;
@@ -195,6 +197,7 @@ class _CalendarHomeState extends State<CalendarHome>
       client = null;
       collections = [];
       visible = {};
+      colorOverrides = {};
       events = [];
       selected = null;
       error = null;
@@ -217,6 +220,8 @@ class _CalendarHomeState extends State<CalendarHome>
             updated.firstOrNull;
         setState(() {
           collections = updated;
+          colorOverrides
+              .removeWhere((uri, _) => !updated.any((c) => c.uri == uri));
           selected = target;
           visible = visible.intersection(updated.map((c) => c.uri).toSet());
           events = [];
@@ -252,6 +257,8 @@ class _CalendarHomeState extends State<CalendarHome>
         }
         setState(() {
           collections = updated;
+          colorOverrides
+              .removeWhere((uri, _) => !updated.any((c) => c.uri == uri));
           selected = found;
           visible = visible.intersection(updated.map((c) => c.uri).toSet())
             ..add(found.uri);
@@ -262,6 +269,44 @@ class _CalendarHomeState extends State<CalendarHome>
       } catch (_) {
         throw DavFailure(
             "Calendar change was not fully confirmed. Refresh calendars before another attempt.");
+      }
+    });
+  }
+
+  Future<void> importEvent() async {
+    final target = selected;
+    if (target == null || busy) return;
+    await run(() async {
+      final bytes = await pickImport();
+      if (bytes == null || !mounted) return;
+      final event = parseImport(bytes);
+      final accepted = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                  title: const Text('Import calendar event?'),
+                  content: Text(
+                      'Import "${event.title}" into ${target.name}? The original event will be sent only to your Radicale server. Existing events are not overwritten.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Import'))
+                  ]));
+      if (accepted != true || !mounted) return;
+      await client!.importSimple(target, event);
+      if (!mounted) return;
+      setState(() => visible.add(target.uri));
+      try {
+        await reload();
+      } catch (_) {
+        throw DavFailure(
+            "Calendar import accepted by server, but refresh failed. Refresh before retrying.");
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Event imported.')));
       }
     });
   }
@@ -433,7 +478,7 @@ class _CalendarHomeState extends State<CalendarHome>
       events: events,
       onDay: (d) => setState(() => day = d),
       onEvent: showEvent,
-      tone: (e) => calendarTone(collections, e),
+      tone: (e) => calendarTone(collections, e, colorOverrides),
       busy: busy);
 
   Widget datePicker() {
@@ -487,7 +532,7 @@ class _CalendarHomeState extends State<CalendarHome>
                     events: events,
                     day: day,
                     week: view == CalendarView.week,
-                    tone: (e) => calendarTone(collections, e),
+                    tone: (e) => calendarTone(collections, e, colorOverrides),
                     busy: busy,
                     onEvent: showEvent),
               if (view == CalendarView.year)
@@ -707,6 +752,13 @@ class _CalendarHomeState extends State<CalendarHome>
                                             icon: const Icon(Icons
                                                 .create_new_folder_outlined)),
                                         if (selected != null)
+                                          OutlinedButton.icon(
+                                              onPressed:
+                                                  busy ? null : importEvent,
+                                              icon:
+                                                  const Icon(Icons.upload_file),
+                                              label: const Text('Import ICS')),
+                                        if (selected != null)
                                           IconButton(
                                               tooltip: 'Rename calendar',
                                               onPressed: busy
@@ -715,6 +767,75 @@ class _CalendarHomeState extends State<CalendarHome>
                                                       rename: true),
                                               icon: const Icon(Icons
                                                   .drive_file_rename_outline)),
+                                      ])),
+                              Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Calendar colors',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleMedium),
+                                        const Text(
+                                            'Choose a palette color for each calendar. Changes stay in this session; Radicale is not modified.'),
+                                        for (final c in collections)
+                                          ListTile(
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(Icons.circle,
+                                                color: calendarColor(
+                                                    context,
+                                                    collectionTone(collections,
+                                                        c, colorOverrides))),
+                                            title: Text(c.name,
+                                                maxLines: 2,
+                                                overflow:
+                                                    TextOverflow.ellipsis),
+                                            subtitle: DropdownButton<int>(
+                                                isExpanded: true,
+                                                value:
+                                                    colorOverrides[c.uri] ?? -1,
+                                                items: [
+                                                  const DropdownMenuItem(
+                                                      value: -1,
+                                                      child: Text('Automatic')),
+                                                  for (var i = 0;
+                                                      i <
+                                                          calendarToneNames
+                                                              .length;
+                                                      i++)
+                                                    DropdownMenuItem(
+                                                        value: i,
+                                                        child: Row(children: [
+                                                          Icon(Icons.circle,
+                                                              size: 16,
+                                                              color:
+                                                                  calendarColor(
+                                                                      context,
+                                                                      i)),
+                                                          const SizedBox(
+                                                              width: 8),
+                                                          Text(
+                                                              calendarToneNames[
+                                                                  i])
+                                                        ]))
+                                                ],
+                                                onChanged: busy
+                                                    ? null
+                                                    : (v) {
+                                                        if (v == null) return;
+                                                        setState(() {
+                                                          if (v < 0) {
+                                                            colorOverrides
+                                                                .remove(c.uri);
+                                                          } else {
+                                                            colorOverrides[
+                                                                c.uri] = v;
+                                                          }
+                                                        });
+                                                      }),
+                                          )
                                       ])),
                               const Padding(
                                   padding: EdgeInsets.all(12),
@@ -789,8 +910,10 @@ class _CalendarHomeState extends State<CalendarHome>
                                       selected: visible.contains(c.uri),
                                       avatar: Icon(Icons.circle,
                                           size: 14,
-                                          color: calendarColor(context,
-                                              collections.indexOf(c) % 4)),
+                                          color: calendarColor(
+                                              context,
+                                              collectionTone(collections, c,
+                                                  colorOverrides))),
                                       onSelected: busy
                                           ? null
                                           : (checked) {
