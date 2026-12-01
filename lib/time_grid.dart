@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
 import 'recurrence.dart';
+import 'month_board.dart';
+import 'dart:async';
 
 class TimeBlock {
   final CalendarEvent event;
@@ -67,21 +69,38 @@ class TimeGrid extends StatefulWidget {
   final DateTime day;
   final bool week, busy;
   final ValueChanged<CalendarEvent> onEvent;
+  final int Function(CalendarEvent)? tone;
   const TimeGrid(
       {super.key,
       required this.events,
       required this.day,
       required this.week,
       required this.busy,
-      required this.onEvent});
+      required this.onEvent,
+      this.tone});
   @override
   State<TimeGrid> createState() => _TimeGridState();
 }
 
 class _TimeGridState extends State<TimeGrid> {
   final horizontal = ScrollController();
+  Timer? clock;
+  @override
+  void initState() {
+    super.initState();
+    clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Color toneFill(CalendarEvent event, ColorScheme colors) => Color.alphaBlend(
+      calendarColor(context, widget.tone?.call(event) ?? 0)
+          .withValues(alpha: 0.20),
+      colors.surface);
+
   @override
   void dispose() {
+    clock?.cancel();
     horizontal.dispose();
     super.dispose();
   }
@@ -129,7 +148,7 @@ class _TimeGridState extends State<TimeGrid> {
                                     Padding(
                                         padding: const EdgeInsets.all(2),
                                         child: Material(
-                                            color: colors.primaryContainer,
+                                            color: toneFill(e, colors),
                                             borderRadius:
                                                 BorderRadius.circular(6),
                                             child: InkWell(
@@ -150,7 +169,7 @@ class _TimeGridState extends State<TimeGrid> {
                                                             .ellipsis,
                                                         style: TextStyle(
                                                             color: colors
-                                                                .onPrimaryContainer)))))),
+                                                                .onSurface)))))),
                                   if (layouts[i].allDay.length > 3)
                                     Text(
                                         '+ ${layouts[i].allDay.length - 3} in agenda')
@@ -195,17 +214,12 @@ class _TimeGridState extends State<TimeGrid> {
                                   top: b.start * hourHeight / 60,
                                   width: (columnWidth / b.columns - 4)
                                       .clamp(1.0, totalWidth),
-                                  height: ((b.end - b.start) * hourHeight / 60)
-                                      .clamp(
-                                          24.0,
-                                          24 * hourHeight -
-                                              b.start * hourHeight / 60 +
-                                              24),
+                                  height: (b.end - b.start) * hourHeight / 60,
                                   child: Semantics(
                                       button: true,
                                       label: b.event.title,
                                       child: Material(
-                                          color: colors.secondaryContainer,
+                                          color: toneFill(b.event, colors),
                                           borderRadius:
                                               BorderRadius.circular(5),
                                           child: InkWell(
@@ -220,7 +234,10 @@ class _TimeGridState extends State<TimeGrid> {
                                                       maxLines: 2,
                                                       overflow:
                                                           TextOverflow.ellipsis,
-                                                      style: TextStyle(color: colors.onSecondaryContainer, fontSize: 12))))))),
+                                                      style: TextStyle(
+                                                          color:
+                                                              colors.onSurface,
+                                                          fontSize: 12))))))),
                           for (var i = 0; i < count; i++)
                             if (DateUtils.isSameDay(days[i], now))
                               Positioned(

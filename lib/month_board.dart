@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
 import 'recurrence.dart';
@@ -56,8 +57,9 @@ WeekBoard layoutWeek(List<CalendarEvent> events, DateTime first,
 }
 
 Color calendarColor(BuildContext context, int tone) {
-  final c = Theme.of(context).colorScheme;
-  return [c.primary, c.secondary, c.tertiary, c.outline][tone % 4];
+  final c =
+      GoreeCloudPalette.forAppearance(brightness: Theme.of(context).brightness);
+  return [c.brand, c.role("positive"), c.role("warning"), c.outline][tone % 4];
 }
 
 class MonthBoard extends StatelessWidget {

@@ -446,6 +446,7 @@ class _CalendarHomeState extends State<CalendarHome>
                     events: events,
                     day: day,
                     week: view == CalendarView.week,
+                    tone: (e) => calendarTone(collections, e),
                     busy: busy,
                     onEvent: edit),
               if (view == CalendarView.year)
