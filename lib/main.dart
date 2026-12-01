@@ -10,6 +10,7 @@ import 'calendar_overlay.dart';
 import 'time_grid.dart';
 import 'ics_export.dart';
 import 'event_details.dart';
+import 'foreground_reminders.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -626,6 +627,7 @@ class _CalendarHomeState extends State<CalendarHome>
                     child: Text(error!,
                         style: TextStyle(
                             color: Theme.of(context).colorScheme.error))),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: ForegroundReminders(events: events, onEvent: showEvent)),
               if (settingsOpen)
                 Expanded(
                     child: SingleChildScrollView(

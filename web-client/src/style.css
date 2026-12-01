@@ -256,3 +256,4 @@
 
 .bottom-nav{position:sticky;bottom:0;display:flex;justify-content:center;gap:8px;padding:10px;background:var(--gc-surface);border-top:1px solid var(--gc-outline-soft);z-index:3}.bottom-nav button{flex:1;max-width:180px;min-width:0;padding:8px 4px;min-height:44px}.bottom-nav button[aria-current="page"]{background:var(--gc-brand-container);color:var(--gc-on-brand-container);font-weight:700}.settings-panel{max-width:780px;margin:auto}.settings-panel .toolbar{flex-wrap:wrap}
 .event-details{display:grid;gap:6px}.event-details dt{font-weight:600;color:var(--gc-text-soft)}.event-details dd{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.reminder-strip{padding:6px 0}.reminder-alert{display:flex;gap:6px;align-items:center}.reminder-alert button:first-child{flex:1;text-align:left;overflow-wrap:anywhere;background:var(--gc-brand-container);color:var(--gc-on-brand-container)}
