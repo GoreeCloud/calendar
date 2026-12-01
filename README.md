@@ -46,3 +46,13 @@ MIT license. Vendor adapter retains its upstream MIT notice.
 - Discovery diagnostics show event and non-event calendar counts and last successful discovery time. Duplicate collection URLs are deduplicated; missing and unsafe paths reject the response. Non-event collections are not modified.
 - Configurable session-only foreground reminder lead times: 5, 10, 15, 30 or 60 minutes. Changing the lead time does not re-alert dismissed occurrences. No OS or background notification delivery.
 - Duplicate a simple editable event into its original calendar using a prefilled draft and explicit save. The copy receives a new UID and conditional create; original resources are unchanged. Advanced events are not duplicated.
+
+### Family calendar experience (0.2.0 preview)
+
+- Edge-to-edge native month board with stronger all-day bars, tappable date heading, and swipe navigation.
+- Calendar filters show local initial avatars; no profile-photo fetch or separate avatar storage.
+- Three-day vertical schedule on native and web, continuous all-day bars, daytime-first scrolling and live time marker.
+- Full-screen native event details and editor; responsive browser details/editor. Emoji decorations are saved in standard SUMMARY titles.
+- Read-only declared mailto attendees are shown for single-event resources; these are not permissions, invitations or verified members. Advanced resources remain read only.
+- Session Activity shows confirmed operations without event titles or personal identifiers; bounded to 100 and cleared at sign-out. It is not server activity or a shared audit log.
+- Shared invitations, conversations, photo attachments, independent stickers and avatars require separate authorization-aware integration; no new access grants, uploads or production changes.

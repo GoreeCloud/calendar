@@ -83,19 +83,31 @@ class _CalendarHomeState extends State<CalendarHome>
   bool busy = false;
   CalendarView view = CalendarView.month;
   CalendarView lastCalendarView = CalendarView.month;
-  bool settingsOpen = false;
+  bool settingsOpen = false, activityOpen = false;
+  final activity = <({String action, DateTime at})>[];
+  void recordActivity(String action) {
+    if (!mounted || client == null) return;
+    setState(() {
+      activity.insert(0, (action: action, at: DateTime.now()));
+      if (activity.length > 100) activity.removeLast();
+    });
+  }
+
   bool searchOpen = false, remindersEnabled = false;
   int reminderLead = 10;
   int get destinationIndex => settingsOpen
-      ? 3
-      : view == CalendarView.agenda
-          ? 1
-          : view == CalendarView.schedule
-              ? 2
-              : 0;
+      ? 4
+      : activityOpen
+          ? 3
+          : view == CalendarView.agenda
+              ? 1
+              : view == CalendarView.schedule
+                  ? 2
+                  : 0;
   void navigate(int index) {
     setState(() {
-      settingsOpen = index == 3;
+      settingsOpen = index == 4;
+      activityOpen = index == 3;
       query = "";
       searchOpen = false;
       search.clear();
@@ -168,6 +180,7 @@ class _CalendarHomeState extends State<CalendarHome>
             events = [];
             password.clear();
           });
+          recordActivity("Connected and discovered calendars");
           if (selected != null) await reload();
         } catch (e) {
           if (client != c) c.close();
@@ -211,6 +224,8 @@ class _CalendarHomeState extends State<CalendarHome>
       query = "";
       autoSync = false;
       settingsOpen = false;
+      activityOpen = false;
+      activity.clear();
       searchOpen = false;
       remindersEnabled = false;
       reminderLead = 10;
@@ -236,6 +251,7 @@ class _CalendarHomeState extends State<CalendarHome>
           events = [];
           lastSync = null;
         });
+        recordActivity("Calendar discovery completed");
         await reload();
       });
 
@@ -274,6 +290,7 @@ class _CalendarHomeState extends State<CalendarHome>
           events = [];
           lastSync = null;
         });
+        recordActivity(rename ? "Calendar renamed" : "Calendar created");
         await reload();
       } catch (_) {
         throw DavFailure(
@@ -305,6 +322,7 @@ class _CalendarHomeState extends State<CalendarHome>
                   ]));
       if (accepted != true || !mounted) return;
       await client!.importSimple(target, event);
+      recordActivity("Event imported");
       if (!mounted) return;
       setState(() => visible.add(target.uri));
       try {
@@ -347,9 +365,9 @@ class _CalendarHomeState extends State<CalendarHome>
   Future<void> showEvent(CalendarEvent e) async {
     final owner = ownerOf(collections, e);
     if (owner == null || busy) return;
-    final choice = await showDialog<String>(
-        context: context,
-        builder: (_) => EventDetails(event: e, calendarName: owner.name));
+    final choice = await Navigator.of(context).push<String>(MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => EventDetails(event: e, calendarName: owner.name)));
     if (!mounted) return;
     if (choice == 'edit' && e.editable) await edit(e);
     if (choice == 'duplicate' && e.editable) await edit(e, true);
@@ -379,13 +397,14 @@ class _CalendarHomeState extends State<CalendarHome>
                   ]));
       return;
     }
-    final draft = await showDialog<EventDraft>(
-        context: context,
-        builder: (_) => EventEditor(
-            day: day,
-            event: e,
-            calendarName: destination.name,
-            duplicate: duplicate));
+    final draft = await Navigator.of(context).push<EventDraft>(
+        MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => EventEditor(
+                day: day,
+                event: e,
+                calendarName: destination.name,
+                duplicate: duplicate)));
     if (draft == null || !mounted) return;
     await run(() async {
       await client!.save(destination,
@@ -396,6 +415,11 @@ class _CalendarHomeState extends State<CalendarHome>
           location: draft.location,
           description: draft.description,
           existing: duplicate ? null : e);
+      recordActivity(duplicate
+          ? "Event duplicated"
+          : e == null
+              ? "Event created"
+              : "Event updated");
       try {
         await reload();
       } catch (_) {
@@ -428,6 +452,7 @@ class _CalendarHomeState extends State<CalendarHome>
     if (yes == true) {
       await run(() async {
         await client!.remove(e);
+        recordActivity("Event deleted");
         await reload();
       });
     }
@@ -504,6 +529,7 @@ class _CalendarHomeState extends State<CalendarHome>
           events: events,
           onDay: (d) => setState(() => day = d),
           onEvent: showEvent,
+          onChooseDate: chooseDate,
           tone: (e) => calendarTone(collections, e, colorOverrides),
           busy: busy));
 
@@ -522,6 +548,8 @@ class _CalendarHomeState extends State<CalendarHome>
     final first = weekStart(day);
     final heading = switch (view) {
       CalendarView.year => day.year.toString(),
+      CalendarView.threeDays =>
+        "${material.formatShortDate(day)} – ${material.formatShortDate(addDays(day, 2))}",
       CalendarView.week =>
         '${material.formatShortDate(first)} – ${material.formatShortDate(addDays(first, 6))}',
       _ => material.formatMediumDate(day),
@@ -546,11 +574,14 @@ class _CalendarHomeState extends State<CalendarHome>
             onPressed: () => setState(() => day = stepDate(day, view, 1)),
             icon: const Icon(Icons.chevron_right)),
       ]),
-      if (view == CalendarView.day || view == CalendarView.week)
+      if (view == CalendarView.day ||
+          view == CalendarView.week ||
+          view == CalendarView.threeDays)
         TimeGrid(
             events: events,
             day: day,
             week: view == CalendarView.week,
+            threeDays: view == CalendarView.threeDays,
             busy: busy,
             tone: (e) => calendarTone(collections, e, colorOverrides),
             onEvent: showEvent),
@@ -609,6 +640,7 @@ class _CalendarHomeState extends State<CalendarHome>
                       CalendarView.agenda => 'All events',
                       CalendarView.schedule => 'Upcoming events',
                       CalendarView.week => 'This week',
+                      CalendarView.threeDays => 'Next three days',
                       _ =>
                         MaterialLocalizations.of(context).formatFullDate(day),
                     },
@@ -647,6 +679,23 @@ class _CalendarHomeState extends State<CalendarHome>
     ]);
   }
 
+  Widget activityView() =>
+      ListView(padding: const EdgeInsets.all(16), children: [
+        Text('Session activity', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        const Text(
+            'Confirmed actions in this session only. No event titles, personal identifiers or server-wide activity are stored. Cleared when you sign out.'),
+        if (activity.isEmpty)
+          const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Text('No actions yet.')),
+        for (final item in activity)
+          ListTile(
+              leading: const Icon(Icons.check_circle_outline),
+              title: Text(item.action),
+              subtitle: Text(
+                  '${MaterialLocalizations.of(context).formatShortDate(item.at)} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(item.at))}')),
+      ]);
   Widget settingsSection(String title, List<Widget> children) => Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -789,11 +838,13 @@ class _CalendarHomeState extends State<CalendarHome>
                   ? 'GoreeCloud Calendar'
                   : settingsOpen
                       ? 'Settings'
-                      : destinationIndex == 1
-                          ? 'Agenda'
-                          : destinationIndex == 2
-                              ? 'Upcoming'
-                              : 'Calendar',
+                      : activityOpen
+                          ? 'Activity'
+                          : destinationIndex == 1
+                              ? 'Agenda'
+                              : destinationIndex == 2
+                                  ? 'Upcoming'
+                                  : 'Calendar',
               style: Theme.of(context)
                   .textTheme
                   .titleLarge
@@ -811,7 +862,7 @@ class _CalendarHomeState extends State<CalendarHome>
                       tooltip: 'Refresh',
                       onPressed: busy ? null : refreshCalendars,
                       icon: const Icon(Icons.refresh)),
-                  if (!settingsOpen)
+                  if (!settingsOpen && !activityOpen)
                     IconButton(
                         tooltip: searchOpen ? 'Close search' : 'Search events',
                         onPressed: () => setState(() {
@@ -837,14 +888,17 @@ class _CalendarHomeState extends State<CalendarHome>
                   NavigationDestination(
                       icon: Icon(Icons.upcoming_outlined), label: 'Upcoming'),
                   NavigationDestination(
+                      icon: Icon(Icons.history_outlined), label: 'Activity'),
+                  NavigationDestination(
                       icon: Icon(Icons.settings_outlined), label: 'Settings'),
                 ]),
-      floatingActionButton: client != null && selected != null && !settingsOpen
-          ? FloatingActionButton(
-              tooltip: 'New event',
-              onPressed: busy ? null : () => edit(),
-              child: const Icon(Icons.add))
-          : null,
+      floatingActionButton:
+          client != null && selected != null && !settingsOpen && !activityOpen
+              ? FloatingActionButton(
+                  tooltip: 'New event',
+                  onPressed: busy ? null : () => edit(),
+                  child: const Icon(Icons.add))
+              : null,
       body: client == null
           ? loginView()
           : SafeArea(
@@ -865,6 +919,8 @@ class _CalendarHomeState extends State<CalendarHome>
                       leadMinutes: reminderLead)),
               if (settingsOpen)
                 Expanded(child: settingsView())
+              else if (activityOpen)
+                Expanded(child: activityView())
               else if (collections.isEmpty)
                 Expanded(
                     child: busy
@@ -893,16 +949,20 @@ class _CalendarHomeState extends State<CalendarHome>
                                     v != CalendarView.schedule)
                                 .map((v) => PopupMenuItem(
                                     value: v,
-                                    child: Text(v.name[0].toUpperCase() +
-                                        v.name.substring(1))))
+                                    child: Text(v == CalendarView.threeDays
+                                        ? '3 days'
+                                        : v.name[0].toUpperCase() +
+                                            v.name.substring(1))))
                                 .toList(),
                             child: Padding(
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 12),
                                 child: Row(children: [
                                   Text(
-                                      view.name[0].toUpperCase() +
-                                          view.name.substring(1),
+                                      view == CalendarView.threeDays
+                                          ? '3 days'
+                                          : view.name[0].toUpperCase() +
+                                              view.name.substring(1),
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleMedium),
@@ -959,12 +1019,23 @@ class _CalendarHomeState extends State<CalendarHome>
                                   child: FilterChip(
                                       label: Text(c.name),
                                       selected: visible.contains(c.uri),
-                                      avatar: Icon(Icons.circle,
-                                          size: 14,
-                                          color: calendarColor(
-                                              context,
-                                              collectionTone(collections, c,
-                                                  colorOverrides))),
+                                      avatar: CircleAvatar(
+                                          backgroundColor: calendarColor(
+                                                  context,
+                                                  collectionTone(collections, c,
+                                                      colorOverrides))
+                                              .withValues(alpha: 0.18),
+                                          child: Text(
+                                              c.name.trim().isEmpty
+                                                  ? '?'
+                                                  : c.name
+                                                      .trim()
+                                                      .characters
+                                                      .first
+                                                      .toUpperCase(),
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall)),
                                       onSelected: busy
                                           ? null
                                           : (checked) {
@@ -983,7 +1054,7 @@ class _CalendarHomeState extends State<CalendarHome>
                 Expanded(
                     child: LayoutBuilder(
                         builder: (context, c) => SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 80),
+                            padding: const EdgeInsets.fromLTRB(0, 0, 0, 80),
                             child: showPicker && c.maxWidth >= 800
                                 ? Row(
                                     crossAxisAlignment:
@@ -1086,77 +1157,131 @@ class _EventEditorState extends State<EventEditor> {
       (allDay
           ? ''
           : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(dt))}');
+  void saveDraft() {
+    if (title.text.trim().isEmpty || !end.isAfter(start)) {
+      setState(() => error = 'Enter a title and a valid end date.');
+      return;
+    }
+    Navigator.pop(
+        context,
+        EventDraft(title.text.trim(), description.text, location.text, start,
+            end, allDay));
+  }
+
+  void decorate(String emoji) {
+    final current = title.text.trimLeft();
+    if (current.startsWith('$emoji ')) return;
+    title.text = '$emoji $current';
+    title.selection = TextSelection.collapsed(offset: title.text.length);
+    setState(() {});
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-          title: Text(
-              '${widget.duplicate ? 'Duplicate event' : widget.event == null ? 'New event' : 'Edit event'} · ${widget.calendarName ?? 'Calendar'}'),
-          content: SingleChildScrollView(
-              child: SizedBox(
-                  width: 440,
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    if (widget.duplicate)
-                      const Padding(
-                          padding: EdgeInsets.only(bottom: 12),
-                          child: Text(
-                              "A new event will be created in this calendar. The original will remain unchanged.")),
-                    TextField(
-                        controller: title,
-                        autofocus: true,
-                        decoration: const InputDecoration(labelText: 'Title')),
-                    const SizedBox(height: 12),
-                    SwitchListTile(
-                        title: const Text('All day'),
-                        value: allDay,
-                        onChanged: (v) => setState(() {
-                              allDay = v;
-                              if (v) {
-                                start = DateUtils.dateOnly(start);
-                                end = DateTime(
-                                    start.year, start.month, start.day + 1);
-                              }
-                            })),
-                    ListTile(
-                        title: const Text('Starts'),
-                        subtitle: Text(format(start)),
-                        onTap: () => pick(true),
-                        trailing: const Icon(Icons.edit_calendar)),
-                    ListTile(
-                        title: Text(allDay ? 'Ends (exclusive date)' : 'Ends'),
-                        subtitle: Text(format(end)),
-                        onTap: () => pick(false),
-                        trailing: const Icon(Icons.edit_calendar)),
-                    TextField(
-                        controller: location,
-                        decoration:
-                            const InputDecoration(labelText: 'Location')),
-                    const SizedBox(height: 12),
-                    TextField(
-                        controller: description,
-                        maxLines: 3,
-                        decoration: const InputDecoration(labelText: 'Notes')),
-                    if (error != null)
-                      Text(error!,
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.error))
-                  ]))),
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(
+          title: Text(widget.duplicate
+              ? 'Duplicate event'
+              : widget.event == null
+                  ? 'New event'
+                  : 'Edit event'),
           actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel')),
-            FilledButton(
-                onPressed: () {
-                  if (title.text.trim().isEmpty || !end.isAfter(start)) {
-                    setState(
-                        () => error = 'Enter a title and a valid end date.');
-                    return;
-                  }
-                  Navigator.pop(
-                      context,
-                      EventDraft(title.text.trim(), description.text,
-                          location.text, start, end, allDay));
-                },
-                child: const Text('Save'))
-          ]);
+            TextButton(onPressed: saveDraft, child: const Text('Save'))
+          ]),
+      body: SafeArea(
+          child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(widget.calendarName ?? 'Calendar',
+                                style: Theme.of(context).textTheme.titleMedium),
+                            if (widget.duplicate)
+                              const Text(
+                                  'The original event remains unchanged.'),
+                            const SizedBox(height: 16),
+                            TextField(
+                                controller: title,
+                                decoration:
+                                    const InputDecoration(labelText: 'Title')),
+                            const SizedBox(height: 12),
+                            Text('Decorate event',
+                                style: Theme.of(context).textTheme.labelLarge),
+                            Wrap(spacing: 4, children: [
+                              for (final emoji in [
+                                '🎂',
+                                '🎉',
+                                '🏆',
+                                '❤️',
+                                '🏡',
+                                '✈️',
+                                '📚',
+                                '🍕',
+                                '🎵',
+                                '⭐'
+                              ])
+                                IconButton(
+                                    tooltip: 'Add $emoji to title',
+                                    onPressed: () => decorate(emoji),
+                                    icon: Text(emoji,
+                                        style: const TextStyle(fontSize: 23)))
+                            ]),
+                            const Text(
+                                'Decorations are saved as part of the event title, so other calendar apps can display them.'),
+                            const SizedBox(height: 12),
+                            Card(
+                                child: Column(children: [
+                              SwitchListTile(
+                                  title: const Text('All day'),
+                                  value: allDay,
+                                  onChanged: (v) => setState(() {
+                                        allDay = v;
+                                        if (v) {
+                                          start = DateUtils.dateOnly(start);
+                                          end = DateTime(start.year,
+                                              start.month, start.day + 1);
+                                        }
+                                      })),
+                              ListTile(
+                                  leading: const Icon(Icons.schedule),
+                                  title: const Text('Starts'),
+                                  subtitle: Text(format(start)),
+                                  onTap: () => pick(true),
+                                  trailing: const Icon(Icons.chevron_right)),
+                              ListTile(
+                                  leading: const Icon(Icons.event_available),
+                                  title: Text(allDay
+                                      ? 'Ends (exclusive date)'
+                                      : 'Ends'),
+                                  subtitle: Text(format(end)),
+                                  onTap: () => pick(false),
+                                  trailing: const Icon(Icons.chevron_right)),
+                            ])),
+                            const SizedBox(height: 12),
+                            TextField(
+                                controller: location,
+                                decoration: const InputDecoration(
+                                    labelText: 'Location',
+                                    prefixIcon: Icon(Icons.place_outlined))),
+                            const SizedBox(height: 12),
+                            TextField(
+                                controller: description,
+                                maxLines: 4,
+                                decoration: const InputDecoration(
+                                    labelText: 'Notes',
+                                    alignLabelWithHint: true)),
+                            if (error != null)
+                              Text(error!,
+                                  style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.error)),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                                onPressed: saveDraft,
+                                child: const Text('Save event')),
+                          ]))))));
 }
 
 class CalendarNameDialog extends StatefulWidget {

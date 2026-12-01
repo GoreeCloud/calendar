@@ -53,6 +53,45 @@ class CalendarEvent {
     return null;
   }
 
+  /// Display declared mailto participants only. No invitation or ACL changes.
+  List<String> get attendees {
+    if (lines.where((l) => l == 'BEGIN:VEVENT').length != 1) return [];
+    final result = <String>{};
+    var depth = 0;
+    for (final line in eventLines) {
+      if (line.startsWith('BEGIN:')) {
+        depth++;
+        continue;
+      }
+      if (line.startsWith('END:')) {
+        depth--;
+        continue;
+      }
+      if (depth != 0 ||
+          !RegExp(r'^ATTENDEE[:;]', caseSensitive: false).hasMatch(line)) {
+        continue;
+      }
+      var quoted = false, separator = -1;
+      for (var i = 0; i < line.length; i++) {
+        if (line[i] == '"') quoted = !quoted;
+        if (line[i] == ':' && !quoted) {
+          separator = i;
+          break;
+        }
+      }
+      if (separator < 0) continue;
+      final value = line.substring(separator + 1);
+      if (!value.toLowerCase().startsWith('mailto:')) continue;
+      final address = value.substring(7);
+      if (address.length <= 254 &&
+          RegExp(r'^[^\s<>?&#%:@]+@[^\s<>?&#%:@]+$').hasMatch(address)) {
+        result.add(address);
+        if (result.length >= 32) break;
+      }
+    }
+    return result.toList(growable: false);
+  }
+
   static String unescape(String s) => s.replaceAllMapped(
       RegExp(r'\\([nN,;\\])'),
       (m) => m[1]!.toLowerCase() == 'n' ? '\n' : m[1]!);

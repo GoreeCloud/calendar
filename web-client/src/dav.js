@@ -25,6 +25,20 @@ export function parseDate(v){
   if(Number.isNaN(h)){const local=new Date(0);local.setFullYear(y,mo-1,d);local.setHours(0,0,0,0);return local;}
   return check;
 }
+export function declaredAttendees(body){
+ const result=new Set();let depth=0;
+ for(const line of body){
+  if(line.startsWith('BEGIN:')){depth++;continue;}if(line.startsWith('END:')){depth--;continue;}
+  if(depth!==0||!/^ATTENDEE[:;]/i.test(line))continue;
+  let quoted=false,separator=-1;
+  for(let i=0;i<line.length;i++){if(line[i]==='"')quoted=!quoted;if(line[i]===':'&&!quoted){separator=i;break;}}
+  if(separator<0)continue;
+  const value=line.slice(separator+1);if(!value.toLowerCase().startsWith('mailto:'))continue;
+  const address=value.slice(7);
+  if(address.length<=254&&/^[^\s<>?&#%:@]+@[^\s<>?&#%:@]+$/.test(address)){result.add(address);if(result.size>=32)break;}
+ }
+ return [...result];
+}
 export function parseEvent(uri,etag,raw){
   const lines=raw.replace(/\r?\n[ \t]/g,'').split(/\r?\n/).filter(Boolean);
   const i=lines.indexOf('BEGIN:VEVENT'),j=lines.indexOf('END:VEVENT',i);
@@ -38,7 +52,7 @@ export function parseEvent(uri,etag,raw){
   const editable=typeof etag==='string'&&/^"[^"]+"$/.test(etag)&&!!start&&!!end&&end>start&&allDay===/^\d{8}$/.test(field('DTEND')??'')&&new Set(keys).size===keys.length&&!!field('UID')&&lines.filter(l=>l==='BEGIN:VEVENT').length===1&&
     outside.every(l=>['BEGIN:VCALENDAR','END:VCALENDAR','CALSCALE:GREGORIAN'].includes(l)||l.startsWith('VERSION:')||l.startsWith('PRODID:'))&&
     body.every(l=>allowed.has(l.split(':')[0])||(allDay&&['DTSTART;VALUE=DATE','DTEND;VALUE=DATE'].includes(l.split(':')[0])));
-  return {uri,etag,raw,start,end,allDay,editable,recurring:!!(field('RRULE')||field('RDATE')||field('RECURRENCE-ID')),uid:field('UID'),sequence:Number(field('SEQUENCE')??0),title:unescapeText(field('SUMMARY')??'(Untitled event)'),description:unescapeText(field('DESCRIPTION')??''),location:unescapeText(field('LOCATION')??''),rawStart:field('DTSTART')};
+  return {uri,etag,raw,start,end,allDay,editable,attendees:lines.filter(l=>l==='BEGIN:VEVENT').length===1?declaredAttendees(body):[],recurring:!!(field('RRULE')||field('RDATE')||field('RECURRENCE-ID')),uid:field('UID'),sequence:Number(field('SEQUENCE')??0),title:unescapeText(field('SUMMARY')??'(Untitled event)'),description:unescapeText(field('DESCRIPTION')??''),location:unescapeText(field('LOCATION')??''),rawStart:field('DTSTART')};
 }
 const two=n=>String(n).padStart(2,'0');
 export function dateKey(d){return String(d.getFullYear()).padStart(4,'0')+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());}

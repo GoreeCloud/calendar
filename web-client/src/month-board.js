@@ -1,11 +1,12 @@
 import {addDays,overlaps} from './views.js';
 import {expandRange} from './recurrence.js';
-export function layoutWeek(events,first,lanes=3){
- const candidates=expandRange(events,first,addDays(first,7)).filter(e=>overlaps(e,first,addDays(first,7)));
+export function layoutWeek(events,first,lanes=3,days=7){
+ if(!Number.isInteger(days)||days<1||days>7)throw Error("Invalid day range.");
+ const candidates=expandRange(events,first,addDays(first,days)).filter(e=>overlaps(e,first,addDays(first,days)));
  candidates.sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.start-b.start||String(a.uri).localeCompare(String(b.uri)));
- const masks=Array(lanes).fill(0),counts=Array(7).fill(0),hidden=Array(7).fill(0),bars=[];
+ const masks=Array(lanes).fill(0),counts=Array(days).fill(0),hidden=Array(days).fill(0),bars=[];
  for(const event of candidates){
-  const cells=Array.from({length:7},(_,i)=>i).filter(i=>overlaps(event,addDays(first,i),addDays(first,i+1)));
+  const cells=Array.from({length:days},(_,i)=>i).filter(i=>overlaps(event,addDays(first,i),addDays(first,i+1)));
   if(!cells.length)continue;
   let mask=0;for(const i of cells){mask|=1<<i;counts[i]++;}
   const lane=masks.findIndex(used=>(used&mask)===0);
