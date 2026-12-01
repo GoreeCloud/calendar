@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
-import 'recurrence.dart';
 import 'month_board.dart';
+import 'year_board.dart';
 import 'calendar_overlay.dart';
 import 'time_grid.dart';
 import 'ics_export.dart';
@@ -479,14 +479,31 @@ class _CalendarHomeState extends State<CalendarHome>
                                 'Credentials are kept in memory for this session only.',
                                 textAlign: TextAlign.center)
                           ]))))));
-  Widget calendarGrid() => MonthBoard(
-      month: month,
-      day: day,
-      events: events,
-      onDay: (d) => setState(() => day = d),
-      onEvent: showEvent,
-      tone: (e) => calendarTone(collections, e, colorOverrides),
-      busy: busy);
+  Widget calendarGrid() => GestureDetector(
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity.abs() > 250) {
+          setState(() =>
+              day = stepDate(day, CalendarView.month, velocity < 0 ? 1 : -1));
+        }
+      },
+      child: MonthBoard(
+          month: month,
+          day: day,
+          events: events,
+          onDay: (d) => setState(() => day = d),
+          onEvent: showEvent,
+          tone: (e) => calendarTone(collections, e, colorOverrides),
+          busy: busy));
+
+  Future<void> chooseDate() async {
+    final chosen = await showDatePicker(
+        context: context,
+        initialDate: day,
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2200));
+    if (mounted && chosen != null) setState(() => day = chosen);
+  }
 
   Widget datePicker() {
     if (view == CalendarView.month) return calendarGrid();
@@ -496,80 +513,75 @@ class _CalendarHomeState extends State<CalendarHome>
       CalendarView.year => day.year.toString(),
       CalendarView.week =>
         '${material.formatShortDate(first)} – ${material.formatShortDate(addDays(first, 6))}',
-      _ => material.formatFullDate(day),
+      _ => material.formatMediumDate(day),
     };
-    return Card(
-        child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(children: [
-              Row(children: [
-                IconButton(
-                    tooltip: 'Previous ${view.name}',
-                    onPressed: () =>
-                        setState(() => day = stepDate(day, view, -1)),
-                    icon: const Icon(Icons.chevron_left)),
-                Expanded(
-                    child: Text(heading,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleLarge)),
-                IconButton(
-                    tooltip: 'Next ${view.name}',
-                    onPressed: () =>
-                        setState(() => day = stepDate(day, view, 1)),
-                    icon: const Icon(Icons.chevron_right)),
-              ]),
-              if (view == CalendarView.day)
-                Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: OutlinedButton.icon(
-                        icon: const Icon(Icons.event),
-                        label: const Text('Choose date'),
-                        onPressed: () async {
-                          final selected = await showDatePicker(
-                              context: context,
-                              initialDate: day,
-                              firstDate: DateTime(1900),
-                              lastDate: DateTime(2200));
-                          if (mounted && selected != null) {
-                            setState(() => day = selected);
-                          }
-                        })),
-              if (view == CalendarView.week || view == CalendarView.day)
-                TimeGrid(
-                    events: events,
-                    day: day,
-                    week: view == CalendarView.week,
-                    tone: (e) => calendarTone(collections, e, colorOverrides),
-                    busy: busy,
-                    onEvent: showEvent),
-              if (view == CalendarView.year)
-                for (var row = 0; row < 4; row++)
-                  Row(children: [
-                    for (var col = 0; col < 3; col++)
-                      Expanded(
-                          child: Padding(
-                              padding: const EdgeInsets.all(3),
-                              child: Builder(builder: (context) {
-                                final d = DateTime(day.year, row * 3 + col + 1);
-                                final count = expandRange(events, d,
-                                        DateTime(d.year, d.month + 1))
-                                    .where((e) => overlaps(
-                                        e, d, DateTime(d.year, d.month + 1)))
-                                    .length;
-                                return OutlinedButton(
-                                    onPressed: () => setState(() {
-                                          day = d;
-                                          view = CalendarView.month;
-                                        }),
-                                    child: Column(children: [
-                                      Text(material.formatMonthYear(d),
-                                          textAlign: TextAlign.center),
-                                      Text('$count')
-                                    ]));
-                              })))
-                  ])
-            ])));
+    return Column(children: [
+      Row(children: [
+        IconButton(
+            tooltip: 'Previous ${view.name}',
+            onPressed: () => setState(() => day = stepDate(day, view, -1)),
+            icon: const Icon(Icons.chevron_left)),
+        Expanded(
+            child: TextButton(
+                onPressed: chooseDate,
+                child: Text(heading,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700)))),
+        IconButton(
+            tooltip: 'Next ${view.name}',
+            onPressed: () => setState(() => day = stepDate(day, view, 1)),
+            icon: const Icon(Icons.chevron_right)),
+      ]),
+      if (view == CalendarView.day || view == CalendarView.week)
+        TimeGrid(
+            events: events,
+            day: day,
+            week: view == CalendarView.week,
+            busy: busy,
+            tone: (e) => calendarTone(collections, e, colorOverrides),
+            onEvent: showEvent),
+      if (view == CalendarView.year)
+        YearBoard(
+            year: day.year,
+            day: day,
+            events: events,
+            onMonth: (d) => setState(() {
+                  day = d;
+                  view = CalendarView.month;
+                  lastCalendarView = view;
+                })),
+    ]);
   }
+
+  Widget emptyWorkspace() => Center(
+      child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.calendar_month_outlined,
+                size: 64, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(height: 16),
+            Text('No event calendars found',
+                textAlign: TextAlign.center,
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            const Text(
+                'Connect an existing event calendar by refreshing, or create a new one on your CalDAV server.',
+                textAlign: TextAlign.center),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+                onPressed: busy ? null : () => manageCalendar(),
+                icon: const Icon(Icons.add),
+                label: const Text('Create calendar')),
+            TextButton(
+                onPressed: busy ? null : refreshCalendars,
+                child: const Text('Refresh calendars')),
+          ])));
 
   Widget eventList() {
     final l = viewEvents(events, view, day, query);
@@ -622,6 +634,120 @@ class _CalendarHomeState extends State<CalendarHome>
     ]);
   }
 
+  Widget settingsSection(String title, List<Widget> children) => Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: Text(title,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700))),
+        Card(margin: EdgeInsets.zero, child: Column(children: children))
+      ]));
+  Widget settingsView() => SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        settingsSection('Calendars', [
+          if (collections.isEmpty)
+            const ListTile(
+                leading: Icon(Icons.calendar_today_outlined),
+                title: Text('No calendars found'),
+                subtitle: Text('Refresh or create a calendar.')),
+          if (selected != null)
+            ListTile(
+                leading: const Icon(Icons.event_available_outlined),
+                title: const Text('New event calendar'),
+                subtitle: DropdownButton<CalendarCollection>(
+                    isExpanded: true,
+                    value: selected,
+                    items: collections
+                        .map((c) => DropdownMenuItem(
+                            value: c,
+                            child: Text(c.name,
+                                maxLines: 1, overflow: TextOverflow.ellipsis)))
+                        .toList(),
+                    onChanged:
+                        busy ? null : (c) => setState(() => selected = c))),
+          ListTile(
+              leading: const Icon(Icons.add_circle_outline),
+              title: const Text('Create calendar'),
+              onTap: busy ? null : () => manageCalendar()),
+          ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('Refresh calendars'),
+              onTap: busy ? null : refreshCalendars),
+          if (selected != null)
+            ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Rename calendar'),
+                onTap: busy ? null : () => manageCalendar(rename: true)),
+          if (selected != null)
+            ListTile(
+                leading: const Icon(Icons.upload_file),
+                title: const Text('Import ICS'),
+                onTap: busy ? null : importEvent),
+        ]),
+        settingsSection('Synchronization and reminders', [
+          SwitchListTile(
+              secondary: const Icon(Icons.sync),
+              title: const Text('Auto-refresh'),
+              subtitle: Text(lastSync == null
+                  ? 'Every 5 minutes · Not yet synchronized'
+                  : 'Every 5 minutes · Last sync: ${MaterialLocalizations.of(context).formatShortDate(lastSync!)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(lastSync!))}'),
+              value: autoSync,
+              onChanged: busy ? null : setAutoSync),
+          SwitchListTile(
+              secondary: const Icon(Icons.notifications_outlined),
+              title: const Text('In-app reminders'),
+              subtitle: const Text('10 minutes before · while open'),
+              value: remindersEnabled,
+              onChanged: (v) => setState(() => remindersEnabled = v)),
+        ]),
+        if (collections.isNotEmpty)
+          settingsSection('Calendar colors', [
+            for (final c in collections)
+              ListTile(
+                  leading: Icon(Icons.circle,
+                      color: calendarColor(context,
+                          collectionTone(collections, c, colorOverrides))),
+                  title: Text(c.name,
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: DropdownButton<int>(
+                      isExpanded: true,
+                      value: colorOverrides[c.uri] ?? -1,
+                      items: [
+                        const DropdownMenuItem(
+                            value: -1, child: Text('Automatic')),
+                        for (var i = 0; i < calendarToneNames.length; i++)
+                          DropdownMenuItem(
+                              value: i, child: Text(calendarToneNames[i]))
+                      ],
+                      onChanged: busy
+                          ? null
+                          : (v) {
+                              if (v == null) return;
+                              setState(() {
+                                if (v < 0) {
+                                  colorOverrides.remove(c.uri);
+                                } else {
+                                  colorOverrides[c.uri] = v;
+                                }
+                              });
+                            })),
+          ]),
+        settingsSection('Account and privacy', [
+          const ListTile(
+              leading: Icon(Icons.lock_outline),
+              title: Text('Session-only data'),
+              subtitle: Text('Credentials and preferences are not saved.')),
+          ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Sign out'),
+              onTap: busy ? null : logout),
+        ])
+      ]));
   @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(
@@ -630,7 +756,11 @@ class _CalendarHomeState extends State<CalendarHome>
                   ? 'GoreeCloud Calendar'
                   : settingsOpen
                       ? 'Settings'
-                      : 'Calendar',
+                      : destinationIndex == 1
+                          ? 'Agenda'
+                          : destinationIndex == 2
+                              ? 'Upcoming'
+                              : 'Calendar',
               style: Theme.of(context)
                   .textTheme
                   .titleLarge
@@ -638,14 +768,15 @@ class _CalendarHomeState extends State<CalendarHome>
           actions: client == null
               ? []
               : [
-                  IconButton(
-                      tooltip: 'Today',
-                      onPressed: () => setState(
-                          () => day = DateUtils.dateOnly(DateTime.now())),
-                      icon: const Icon(Icons.today)),
+                  if (!settingsOpen && destinationIndex == 0)
+                    IconButton(
+                        tooltip: 'Today',
+                        onPressed: () => setState(
+                            () => day = DateUtils.dateOnly(DateTime.now())),
+                        icon: const Icon(Icons.today)),
                   IconButton(
                       tooltip: 'Refresh',
-                      onPressed: busy ? null : () => run(reload),
+                      onPressed: busy ? null : refreshCalendars,
                       icon: const Icon(Icons.refresh)),
                   if (!settingsOpen)
                     IconButton(
@@ -699,226 +830,50 @@ class _CalendarHomeState extends State<CalendarHome>
                       onEvent: showEvent,
                       enabled: remindersEnabled)),
               if (settingsOpen)
+                Expanded(child: settingsView())
+              else if (collections.isEmpty)
                 Expanded(
-                    child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text('In-app reminders'),
-                                  subtitle: const Text(
-                                      '10 minutes before · while open'),
-                                  value: remindersEnabled,
-                                  onChanged: (v) =>
-                                      setState(() => remindersEnabled = v)),
-                              Text('Calendar settings',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall),
-                              SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text('Auto-refresh'),
-                                  subtitle: Text(lastSync == null
-                                      ? 'Every 5 minutes · Not yet synchronized'
-                                      : 'Every 5 minutes · Last sync: ${MaterialLocalizations.of(context).formatShortDate(lastSync!)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(lastSync!))}'),
-                                  value: autoSync,
-                                  onChanged: busy ? null : setAutoSync),
-                              Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Wrap(
-                                      spacing: 12,
-                                      runSpacing: 8,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        if (collections.isEmpty)
-                                          const Text(
-                                              'No event calendars found. Create a calendar to get started.'),
-                                        if (collections.isNotEmpty)
-                                          const Text("New event destination"),
-                                        if (collections.isNotEmpty)
-                                          DropdownButton<CalendarCollection>(
-                                              isExpanded: true,
-                                              hint: const Text(
-                                                  "New event destination"),
-                                              value: selected,
-                                              items: collections
-                                                  .map((c) => DropdownMenuItem(
-                                                      value: c,
-                                                      child: Text(c.name,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis)))
-                                                  .toList(),
-                                              onChanged: busy
-                                                  ? null
-                                                  : (c) {
-                                                      setState(() {
-                                                        selected = c;
-                                                      });
-                                                    }),
-                                        IconButton(
-                                            tooltip: 'Refresh calendars',
-                                            onPressed:
-                                                busy ? null : refreshCalendars,
-                                            icon: const Icon(Icons.sync)),
-                                        IconButton(
-                                            tooltip: 'Create calendar',
-                                            onPressed: busy
-                                                ? null
-                                                : () => manageCalendar(),
-                                            icon: const Icon(Icons
-                                                .create_new_folder_outlined)),
-                                        if (selected != null)
-                                          OutlinedButton.icon(
-                                              onPressed:
-                                                  busy ? null : importEvent,
-                                              icon:
-                                                  const Icon(Icons.upload_file),
-                                              label: const Text('Import ICS')),
-                                        if (selected != null)
-                                          IconButton(
-                                              tooltip: 'Rename calendar',
-                                              onPressed: busy
-                                                  ? null
-                                                  : () => manageCalendar(
-                                                      rename: true),
-                                              icon: const Icon(Icons
-                                                  .drive_file_rename_outline)),
-                                      ])),
-                              Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text('Calendar colors',
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleMedium),
-                                        const Text(
-                                            'Choose a palette color for each calendar. Changes stay in this session; Radicale is not modified.'),
-                                        for (final c in collections)
-                                          ListTile(
-                                            contentPadding: EdgeInsets.zero,
-                                            leading: Icon(Icons.circle,
-                                                color: calendarColor(
-                                                    context,
-                                                    collectionTone(collections,
-                                                        c, colorOverrides))),
-                                            title: Text(c.name,
-                                                maxLines: 2,
-                                                overflow:
-                                                    TextOverflow.ellipsis),
-                                            subtitle: DropdownButton<int>(
-                                                isExpanded: true,
-                                                value:
-                                                    colorOverrides[c.uri] ?? -1,
-                                                items: [
-                                                  const DropdownMenuItem(
-                                                      value: -1,
-                                                      child: Text('Automatic')),
-                                                  for (var i = 0;
-                                                      i <
-                                                          calendarToneNames
-                                                              .length;
-                                                      i++)
-                                                    DropdownMenuItem(
-                                                        value: i,
-                                                        child: Row(children: [
-                                                          Icon(Icons.circle,
-                                                              size: 16,
-                                                              color:
-                                                                  calendarColor(
-                                                                      context,
-                                                                      i)),
-                                                          const SizedBox(
-                                                              width: 8),
-                                                          Text(
-                                                              calendarToneNames[
-                                                                  i])
-                                                        ]))
-                                                ],
-                                                onChanged: busy
-                                                    ? null
-                                                    : (v) {
-                                                        if (v == null) return;
-                                                        setState(() {
-                                                          if (v < 0) {
-                                                            colorOverrides
-                                                                .remove(c.uri);
-                                                          } else {
-                                                            colorOverrides[
-                                                                c.uri] = v;
-                                                          }
-                                                        });
-                                                      }),
-                                          )
-                                      ])),
-                              const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: Text(
-                                      'Credentials, calendar visibility and synchronization preferences remain in this session only.')),
-                              OutlinedButton.icon(
-                                  onPressed: busy ? null : logout,
-                                  icon: const Icon(Icons.logout),
-                                  label: const Text('Sign out')),
-                            ])))
+                    child: busy
+                        ? const Center(child: CircularProgressIndicator())
+                        : emptyWorkspace())
               else ...[
-                if (collections.isEmpty && !busy)
-                  Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('No event calendars found',
-                                style: Theme.of(context).textTheme.titleMedium),
-                            const Text(
-                                'Create a calendar or refresh your existing CalDAV calendars.'),
-                            Wrap(spacing: 8, children: [
-                              FilledButton.icon(
-                                  onPressed: () => manageCalendar(),
-                                  icon: const Icon(Icons.add),
-                                  label: const Text('Create calendar')),
-                              TextButton(
-                                  onPressed: refreshCalendars,
-                                  child: const Text('Refresh calendars'))
-                            ])
-                          ])),
                 Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Row(children: [
-                      PopupMenuButton<CalendarView>(
-                          tooltip: 'Change calendar view',
-                          initialValue: view,
-                          onSelected: (v) => setState(() {
-                                view = v;
-                                if (![
-                                  CalendarView.agenda,
-                                  CalendarView.schedule
-                                ].contains(v)) {
-                                  lastCalendarView = v;
-                                }
-                              }),
-                          itemBuilder: (_) => CalendarView.values
-                              .map((v) => PopupMenuItem(
-                                  value: v,
-                                  child: Text(v.name[0].toUpperCase() +
-                                      v.name.substring(1))))
-                              .toList(),
-                          child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Row(children: [
-                                Text(
-                                    view.name[0].toUpperCase() +
-                                        view.name.substring(1),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium),
-                                const Icon(Icons.expand_more, size: 20)
-                              ]))),
+                      if (destinationIndex == 0)
+                        PopupMenuButton<CalendarView>(
+                            tooltip: 'Change calendar view',
+                            initialValue: view,
+                            onSelected: (v) => setState(() {
+                                  view = v;
+                                  if (![
+                                    CalendarView.agenda,
+                                    CalendarView.schedule
+                                  ].contains(v)) {
+                                    lastCalendarView = v;
+                                  }
+                                }),
+                            itemBuilder: (_) => CalendarView.values
+                                .where((v) =>
+                                    v != CalendarView.agenda &&
+                                    v != CalendarView.schedule)
+                                .map((v) => PopupMenuItem(
+                                    value: v,
+                                    child: Text(v.name[0].toUpperCase() +
+                                        v.name.substring(1))))
+                                .toList(),
+                            child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                child: Row(children: [
+                                  Text(
+                                      view.name[0].toUpperCase() +
+                                          view.name.substring(1),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium),
+                                  const Icon(Icons.expand_more, size: 20)
+                                ]))),
                       const Spacer(),
                       if (selected != null)
                         Flexible(
@@ -1004,10 +959,15 @@ class _CalendarHomeState extends State<CalendarHome>
                                         const SizedBox(width: 16),
                                         Expanded(flex: 4, child: eventList())
                                       ])
-                                : Column(children: [
-                                    if (showPicker) datePicker(),
-                                    eventList()
-                                  ]))))
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                        if (showPicker) datePicker(),
+                                        if (view != CalendarView.year ||
+                                            !showPicker)
+                                          eventList()
+                                      ]))))
               ]
             ])));
 }

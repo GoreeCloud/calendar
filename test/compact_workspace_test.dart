@@ -38,7 +38,7 @@ void main() {
       expect(find.text('No event calendars found'), findsOneWidget);
       expect(find.text('Create calendar'), findsOneWidget);
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.byType(MonthBoard), findsOneWidget);
+      expect(find.byType(MonthBoard), findsNothing);
       expect(find.widgetWithText(TextField, 'Search events'), findsNothing);
       final rect = tester.getRect(find.byType(NavigationBar));
       expect(rect.bottom, lessThanOrEqualTo(size.height));
@@ -49,6 +49,7 @@ void main() {
       final chip =
           tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Family'));
       expect(chip.selected, true);
+      expect(find.byType(MonthBoard), findsOneWidget);
       expect(find.byTooltip('New event'), findsOneWidget);
       await tester.tap(find.byTooltip('Search events'));
       await tester.pumpAndSettle();
@@ -56,6 +57,8 @@ void main() {
       await tester.tap(find.text('Settings').last);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(find.text('Synchronization and reminders'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('In-app reminders'), 100);
       expect(find.text('In-app reminders'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });

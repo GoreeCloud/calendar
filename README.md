@@ -40,3 +40,5 @@ MIT license. Vendor adapter retains its upstream MIT notice.
 - Explicit single-event ICS import (UTF-8, maximum 256 KiB, simple iCalendar 2.0 VEVENT only). Preview and select destination before conditional creation; duplicate UID is rejected, no overwrites, no advanced import or bulk import. Android system picker, Linux file chooser, browser file input.
 
 - Compact calendar-first native workspace: adaptive month rows, contextual search, direct empty-state create/refresh, reminder controls in Settings, event details as the explicit action surface.
+
+- Native view polish: separate empty-account workspace; actual miniature year calendars; short, tappable date headings; vertically scrollable time grid initially near now or 8 AM on other dates; swipe month navigation with arrow alternatives; dedicated Agenda and Upcoming titles; grouped Settings. Refresh rediscovers collections, not only their events.
