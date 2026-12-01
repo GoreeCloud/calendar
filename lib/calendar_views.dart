@@ -1,4 +1,5 @@
 import 'caldav.dart';
+import 'recurrence.dart';
 
 enum CalendarView { day, week, month, year, agenda, schedule }
 
@@ -32,7 +33,7 @@ List<CalendarEvent> viewEvents(
   final date = dateOnly(day);
   if (view == CalendarView.schedule) {
     final today = now ?? DateTime.now();
-    return filtered
+    return expandRange(filtered.toList(), today, addDays(today, 90))
         .where((e) =>
             e.start != null &&
             (e.end ?? e.start!.add(const Duration(minutes: 1))).isAfter(today))
@@ -40,7 +41,9 @@ List<CalendarEvent> viewEvents(
   }
   final start = view == CalendarView.week ? weekStart(date) : date;
   final stop = addDays(start, view == CalendarView.week ? 7 : 1);
-  return filtered.where((e) => overlaps(e, start, stop)).toList();
+  return expandRange(filtered.toList(), start, stop)
+      .where((e) => overlaps(e, start, stop))
+      .toList();
 }
 
 DateTime stepDate(DateTime day, CalendarView view, int delta) {
