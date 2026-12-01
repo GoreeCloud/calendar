@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:file_selector/file_selector.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:file_selector_linux/file_selector_linux.dart';
 import 'caldav.dart';
 
 Uint8List exportBytes(CalendarEvent event) {
@@ -25,8 +26,8 @@ Future<bool> saveCalendarResource(CalendarEvent event) async {
         false;
   }
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
-    final location = await getSaveLocation(
-        suggestedName: 'calendar-event.ics',
+    final location = await FileSelectorLinux().getSaveLocation(
+        options: const SaveDialogOptions(suggestedName: 'calendar-event.ics'),
         acceptedTypeGroups: [
           const XTypeGroup(label: 'iCalendar', extensions: ['ics'])
         ]);
