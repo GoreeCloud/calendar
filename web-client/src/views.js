@@ -1,3 +1,4 @@
+import {expandRange} from './recurrence.js';
 export const dayOnly=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
 export const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 export const weekStart=d=>addDays(d,-d.getDay());
@@ -7,9 +8,9 @@ export const matchesEvent=(e,q)=>q.trim().toLowerCase().split(/\s+/).filter(Bool
 export function viewEvents(events,view,day,search,now=new Date()){
  const filtered=events.filter(e=>matchesEvent(e,search));
  if(search.trim()||view==='Agenda')return filtered;
- if(view==='Schedule')return filtered.filter(e=>e.start&&(e.end??new Date(+e.start+60000))>now);
+ if(view==='Schedule')return expandRange(filtered,now,addDays(now,90)).filter(e=>e.start&&(e.end??new Date(+e.start+60000))>now);
  const start=view==='Week'?weekStart(day):dayOnly(day);
- return filtered.filter(e=>overlaps(e,start,addDays(start,view==='Week'?7:1)));
+ const stop=addDays(start,view==='Week'?7:1);return expandRange(filtered,start,stop).filter(e=>overlaps(e,start,stop));
 }
 export function stepDate(day,view,delta){
  if(view==='Day')return addDays(day,delta);

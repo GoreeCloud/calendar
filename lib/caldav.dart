@@ -30,7 +30,9 @@ class CalendarEvent {
   final Uri uri;
   final String? etag;
   final String raw;
-  CalendarEvent(this.uri, this.etag, this.raw);
+  final DateTime? occurrenceStart, occurrenceEnd;
+  CalendarEvent(this.uri, this.etag, this.raw,
+      {this.occurrenceStart, this.occurrenceEnd});
   List<String> get lines =>
       raw.replaceAll(RegExp(r'\r?\n[ \t]'), '').split(RegExp(r'\r?\n'));
   List<String> get eventLines {
@@ -90,9 +92,10 @@ class CalendarEvent {
     return m[4] == null ? DateTime(part(1), part(2), part(3)) : check.toLocal();
   }
 
-  DateTime? get start => date(field('DTSTART'));
-  DateTime? get end => date(field('DTEND'));
+  DateTime? get start => occurrenceStart ?? date(field('DTSTART'));
+  DateTime? get end => occurrenceEnd ?? date(field('DTEND'));
   bool get editable {
+    if (occurrenceStart != null) return false;
     const allowed = {
       'UID',
       'DTSTAMP',

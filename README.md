@@ -4,9 +4,9 @@ Development preview of a privacy-first self-hosted calendar. Flutter renders the
 
 ## Supported in this preview
 - Existing Radicale username/password via HTTPS Basic authentication, in-memory session only.
-- Calendar discovery and selection, day/week/month/year navigation, agenda and upcoming schedule, private in-memory search by title, location and notes, manual refresh. Week and year are overview selectors, not time-slot layouts. Recurring series are explicitly marked as unexpanded.
+- Calendar discovery and selection, day/week/month/year navigation, agenda and upcoming schedule, private in-memory search by title, location and notes, manual refresh. Week and year are overview selectors, not time-slot layouts. Simple UTC or all-day DAILY/WEEKLY rules with INTERVAL/COUNT are expanded read-only in date views and for 90 days in Schedule. Search/Agenda show series originals. Complex rules, exceptions and timezone rules remain unexpanded.
 - Read events; create, edit and delete simple UTC or all-day events with conditional ETags.
-- Unknown date types, recurrence, attendees, alarms and other advanced fields are not rewritten. Advanced events are read-only; recurrence is not expanded.
+- Unknown date types, recurrence, attendees, alarms and other advanced fields are not rewritten. Advanced events are read-only; only the documented simple recurrence subset is expanded.
 - Canonical GoreeCloud UI Flutter adapter, pinned to the source revision in vendor/.
 
 ## Build

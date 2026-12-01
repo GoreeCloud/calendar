@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
+import 'recurrence.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -135,7 +136,7 @@ class _CalendarHomeState extends State<CalendarHome> {
                   title: Text(e.title),
                   content: SingleChildScrollView(
                       child: Text(
-                          'Read-only advanced event\n${e.field('DTSTART') ?? 'Unknown date'}\n${e.location}\n${e.description}')),
+                          'Read-only advanced event\n${e.start?.toLocal().toString() ?? e.field('DTSTART') ?? 'Unknown date'}\n${e.location}\n${e.description}')),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx),
@@ -276,7 +277,9 @@ class _CalendarHomeState extends State<CalendarHome> {
                           start.year, start.month, start.day + row * 7 + col);
                       final active = DateUtils.isSameDay(date, day),
                           today = DateUtils.isSameDay(date, DateTime.now());
-                      final count = events.where((e) => occurs(e, date)).length;
+                      final count = expandRange(events, date, addDays(date, 1))
+                          .where((e) => occurs(e, date))
+                          .length;
                       return Semantics(
                           button: true,
                           selected: active,
@@ -372,7 +375,9 @@ class _CalendarHomeState extends State<CalendarHome> {
                 for (var i = 0; i < 7; i++)
                   Builder(builder: (context) {
                     final d = addDays(first, i);
-                    final count = events.where((e) => occurs(e, d)).length;
+                    final count = expandRange(events, d, addDays(d, 1))
+                        .where((e) => occurs(e, d))
+                        .length;
                     return ListTile(
                         title: Text(material.formatFullDate(d)),
                         subtitle: Text('$count event(s)'),
@@ -392,7 +397,8 @@ class _CalendarHomeState extends State<CalendarHome> {
                               padding: const EdgeInsets.all(3),
                               child: Builder(builder: (context) {
                                 final d = DateTime(day.year, row * 3 + col + 1);
-                                final count = events
+                                final count = expandRange(events, d,
+                                        DateTime(d.year, d.month + 1))
                                     .where((e) => overlaps(
                                         e, d, DateTime(d.year, d.month + 1)))
                                     .length;
@@ -435,7 +441,7 @@ class _CalendarHomeState extends State<CalendarHome> {
           e.field('RDATE') != null ||
           e.field('RECURRENCE-ID') != null))
         const Text(
-            'Recurring series are read only; future occurrences are not expanded in this preview.'),
+            'Simple daily/weekly series are shown read only; complex rules and timezone exceptions are not expanded. Schedule expands supported series 90 days ahead.'),
       if (l.isEmpty)
         const Card(
             child: Padding(
