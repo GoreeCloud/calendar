@@ -89,6 +89,7 @@ class MonthBoard extends StatelessWidget {
             7)
         .ceil();
     return Card(
+        margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
@@ -102,7 +103,8 @@ class MonthBoard extends StatelessWidget {
                 Expanded(
                     child: Text(material.formatMonthYear(month),
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.titleLarge)),
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700))),
                 IconButton(
                     tooltip: 'Next month',
                     onPressed: () =>
@@ -125,8 +127,17 @@ class MonthBoard extends StatelessWidget {
                       board = layoutWeek(events, first);
                   return LayoutBuilder(builder: (context, size) {
                     final width = size.maxWidth / 7;
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(12) / 12;
+                    final laneHeight = (24.0 * scale).clamp(24.0, 42.0);
+                    final used = board.bars.fold<int>(
+                        0, (n, b) => b.lane + 1 > n ? b.lane + 1 : n);
+                    final overflow = board.hidden.any((n) => n > 0);
+                    final rowHeight =
+                        44 + used * laneHeight + (overflow ? 24 : 8);
+
                     return SizedBox(
-                        height: 200,
+                        height: rowHeight,
                         child: Stack(children: [
                           Positioned.fill(
                               child: Row(
@@ -140,12 +151,10 @@ class MonthBoard extends StatelessWidget {
                                               border: Border(
                                                   top: BorderSide(
                                                       color: colors
-                                                          .outlineVariant),
-                                                  right: i == 6
-                                                      ? BorderSide.none
-                                                      : BorderSide(
-                                                          color: colors
-                                                              .outlineVariant))),
+                                                          .outlineVariant
+                                                          .withValues(
+                                                              alpha: 0.65)),
+                                                  right: BorderSide.none)),
                                           child: InkWell(
                                               onTap: () =>
                                                   onDay(addDays(first, i)),
@@ -205,9 +214,9 @@ class MonthBoard extends StatelessWidget {
                           for (final bar in board.bars)
                             Positioned(
                                 left: width * bar.first + 1,
-                                top: 46 + bar.lane * 44,
+                                top: 44 + bar.lane * laneHeight,
                                 width: width * (bar.last - bar.first + 1) - 2,
-                                height: 42,
+                                height: laneHeight - 2,
                                 child: Semantics(
                                     label: bar.event.title,
                                     button: true,

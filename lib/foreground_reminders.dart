@@ -22,8 +22,12 @@ List<CalendarEvent> dueReminders(
 class ForegroundReminders extends StatefulWidget {
   final List<CalendarEvent> events;
   final ValueChanged<CalendarEvent> onEvent;
+  final bool enabled;
   const ForegroundReminders(
-      {super.key, required this.events, required this.onEvent});
+      {super.key,
+      required this.events,
+      required this.onEvent,
+      this.enabled = false});
   @override
   State<ForegroundReminders> createState() => _ForegroundRemindersState();
 }
@@ -38,6 +42,7 @@ class _ForegroundRemindersState extends State<ForegroundReminders>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.enabled) toggle(true);
     foreground = WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   }
@@ -50,6 +55,12 @@ class _ForegroundRemindersState extends State<ForegroundReminders>
         now = DateTime.now();
       });
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant ForegroundReminders oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) toggle(widget.enabled);
   }
 
   @override
@@ -79,12 +90,6 @@ class _ForegroundRemindersState extends State<ForegroundReminders>
         ? dueReminders(widget.events, now, dismissed)
         : <CalendarEvent>[];
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Row(children: [
-        Expanded(
-            child: Text('In-app reminders (10 min before)',
-                style: Theme.of(context).textTheme.labelMedium)),
-        Switch(value: enabled, onChanged: toggle)
-      ]),
       if (due.isNotEmpty)
         Card(
             child: ListTile(
