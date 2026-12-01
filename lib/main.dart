@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
+import 'ics_export.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -123,6 +124,30 @@ class _CalendarHomeState extends State<CalendarHome> {
       password.clear();
       search.clear();
       query = "";
+    });
+  }
+
+  Future<void> exportEvent(CalendarEvent event) async {
+    final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Export calendar resource?'),
+                content: const Text(
+                    'The ICS file includes the original event, private notes, attendees and any recurring-series information. Save it only somewhere you trust.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Choose destination'))
+                ]));
+    if (accepted != true || !mounted) return;
+    await run(() async {
+      if (await saveCalendarResource(event) && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Calendar resource saved.')));
+      }
     });
   }
 
@@ -457,12 +482,18 @@ class _CalendarHomeState extends State<CalendarHome> {
                     (e.editable ? '' : ' · Read only') +
                     (e.location.isEmpty ? '' : '\n${e.location}')),
                 onTap: busy ? null : () => edit(e),
-                trailing: e.editable
-                    ? IconButton(
-                        tooltip: 'Delete event',
-                        onPressed: busy ? null : () => delete(e),
-                        icon: const Icon(Icons.delete_outline))
-                    : const Icon(Icons.lock_outline))),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                      tooltip: "Export ICS",
+                      onPressed: busy ? null : () => exportEvent(e),
+                      icon: const Icon(Icons.download_outlined)),
+                  e.editable
+                      ? IconButton(
+                          tooltip: 'Delete event',
+                          onPressed: busy ? null : () => delete(e),
+                          icon: const Icon(Icons.delete_outline))
+                      : const Icon(Icons.lock_outline)
+                ]))),
     ]);
   }
 
