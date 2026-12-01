@@ -9,6 +9,8 @@ import 'month_board.dart';
 import 'calendar_overlay.dart';
 import 'time_grid.dart';
 import 'ics_export.dart';
+import 'event_details.dart';
+import 'foreground_reminders.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -77,6 +79,30 @@ class _CalendarHomeState extends State<CalendarHome>
   CalendarCollection? selected;
   bool busy = false;
   CalendarView view = CalendarView.month;
+  CalendarView lastCalendarView = CalendarView.month;
+  bool settingsOpen = false;
+  int get destinationIndex => settingsOpen
+      ? 3
+      : view == CalendarView.agenda
+          ? 1
+          : view == CalendarView.schedule
+              ? 2
+              : 0;
+  void navigate(int index) {
+    setState(() {
+      settingsOpen = index == 3;
+      query = "";
+      search.clear();
+      if (index == 0) {
+        view = lastCalendarView;
+      } else if (index == 1) {
+        view = CalendarView.agenda;
+      } else if (index == 2) {
+        view = CalendarView.schedule;
+      }
+    });
+  }
+
   final search = TextEditingController();
   String query = "";
   bool get showPicker =>
@@ -176,6 +202,9 @@ class _CalendarHomeState extends State<CalendarHome>
       search.clear();
       query = "";
       autoSync = false;
+      settingsOpen = false;
+      view = CalendarView.month;
+      lastCalendarView = CalendarView.month;
       lastSync = null;
     });
   }
@@ -259,6 +288,18 @@ class _CalendarHomeState extends State<CalendarHome>
             const SnackBar(content: Text('Calendar resource saved.')));
       }
     });
+  }
+
+  Future<void> showEvent(CalendarEvent e) async {
+    final owner = ownerOf(collections, e);
+    if (owner == null || busy) return;
+    final choice = await showDialog<String>(
+        context: context,
+        builder: (_) => EventDetails(event: e, calendarName: owner.name));
+    if (!mounted) return;
+    if (choice == 'edit' && e.editable) await edit(e);
+    if (choice == 'export') await exportEvent(e);
+    if (choice == 'delete' && e.editable) await delete(e);
   }
 
   Future<void> edit([CalendarEvent? e]) async {
@@ -391,7 +432,7 @@ class _CalendarHomeState extends State<CalendarHome>
       day: day,
       events: events,
       onDay: (d) => setState(() => day = d),
-      onEvent: edit,
+      onEvent: showEvent,
       tone: (e) => calendarTone(collections, e),
       busy: busy);
 
@@ -448,7 +489,7 @@ class _CalendarHomeState extends State<CalendarHome>
                     week: view == CalendarView.week,
                     tone: (e) => calendarTone(collections, e),
                     busy: busy,
-                    onEvent: edit),
+                    onEvent: showEvent),
               if (view == CalendarView.year)
                 for (var row = 0; row < 4; row++)
                   Row(children: [
@@ -516,7 +557,7 @@ class _CalendarHomeState extends State<CalendarHome>
                 title: Text(e.title),
                 subtitle: Text(
                     '${e.start == null ? 'Advanced date: ${e.field('DTSTART') ?? 'Unknown'}' : MaterialLocalizations.of(context).formatShortDate(e.start!) + (e.allDay ? ' · All day' : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(e.start!))}')} · ${ownerOf(collections, e)?.name ?? 'Unknown calendar'}${e.editable ? '' : ' · Read only'}${e.location.isEmpty ? '' : '\n${e.location}'}'),
-                onTap: busy ? null : () => edit(e),
+                onTap: busy ? null : () => showEvent(e),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
                       tooltip: "Export ICS",
@@ -553,7 +594,23 @@ class _CalendarHomeState extends State<CalendarHome>
                       onPressed: busy ? null : logout,
                       icon: const Icon(Icons.logout))
                 ]),
-      floatingActionButton: client != null && selected != null
+      bottomNavigationBar: client == null
+          ? null
+          : GoreeCloudFloatingNavigation(
+              selectedIndex: destinationIndex,
+              onDestinationSelected: navigate,
+              destinations: const [
+                  NavigationDestination(
+                      icon: Icon(Icons.calendar_month_outlined),
+                      label: 'Calendar'),
+                  NavigationDestination(
+                      icon: Icon(Icons.view_list_outlined), label: 'Agenda'),
+                  NavigationDestination(
+                      icon: Icon(Icons.upcoming_outlined), label: 'Upcoming'),
+                  NavigationDestination(
+                      icon: Icon(Icons.settings_outlined), label: 'Settings'),
+                ]),
+      floatingActionButton: client != null && selected != null && !settingsOpen
           ? FloatingActionButton.extended(
               onPressed: busy ? null : () => edit(),
               icon: const Icon(Icons.add),
@@ -564,22 +621,6 @@ class _CalendarHomeState extends State<CalendarHome>
           : SafeArea(
               child: Column(children: [
               if (busy) const LinearProgressIndicator(),
-              Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      children: [
-                        Row(mainAxisSize: MainAxisSize.min, children: [
-                          const Text('Auto-refresh (5 min)'),
-                          Switch(
-                              value: autoSync,
-                              onChanged: busy ? null : setAutoSync)
-                        ]),
-                        Text(lastSync == null
-                            ? 'Not yet synchronized'
-                            : 'Last sync: ${MaterialLocalizations.of(context).formatShortDate(lastSync!)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(lastSync!))}'),
-                      ])),
               if (error != null)
                 Padding(
                     padding: const EdgeInsets.all(8),
@@ -587,125 +628,202 @@ class _CalendarHomeState extends State<CalendarHome>
                         style: TextStyle(
                             color: Theme.of(context).colorScheme.error))),
               Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (collections.isEmpty)
-                          const Text(
-                              'No event calendars found. Create a calendar to get started.'),
-                        if (collections.isNotEmpty)
-                          const Text("New event destination"),
-                        if (collections.isNotEmpty)
-                          DropdownButton<CalendarCollection>(
-                              hint: const Text("New event destination"),
-                              value: selected,
-                              items: collections
-                                  .map((c) => DropdownMenuItem(
-                                      value: c, child: Text(c.name)))
-                                  .toList(),
-                              onChanged: busy
-                                  ? null
-                                  : (c) {
-                                      setState(() {
-                                        selected = c;
-                                      });
-                                    }),
-                        IconButton(
-                            tooltip: 'Refresh calendars',
-                            onPressed: busy ? null : refreshCalendars,
-                            icon: const Icon(Icons.sync)),
-                        IconButton(
-                            tooltip: 'Create calendar',
-                            onPressed: busy ? null : () => manageCalendar(),
-                            icon: const Icon(Icons.create_new_folder_outlined)),
-                        if (selected != null)
-                          IconButton(
-                              tooltip: 'Rename calendar',
-                              onPressed: busy
-                                  ? null
-                                  : () => manageCalendar(rename: true),
-                              icon:
-                                  const Icon(Icons.drive_file_rename_outline)),
-                        DropdownButton<CalendarView>(
-                            value: view,
-                            items: CalendarView.values
-                                .map((v) => DropdownMenuItem(
-                                    value: v,
-                                    child: Text(v.name[0].toUpperCase() +
-                                        v.name.substring(1))))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) setState(() => view = v);
-                            }),
-                        SizedBox(
-                            width: 260,
-                            child: TextField(
-                                controller: search,
-                                onChanged: (v) => setState(() => query = v),
-                                decoration: InputDecoration(
-                                    labelText: 'Search events',
-                                    prefixIcon: const Icon(Icons.search),
-                                    suffixIcon: query.isEmpty
-                                        ? null
-                                        : IconButton(
-                                            tooltip: 'Clear search',
-                                            onPressed: () => setState(() {
-                                                  search.clear();
-                                                  query = '';
-                                                }),
-                                            icon: const Icon(Icons.close))))),
-                      ])),
-              if (collections.isNotEmpty)
-                SizedBox(
-                    height: 54,
-                    child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child:
+                      ForegroundReminders(events: events, onEvent: showEvent)),
+              if (settingsOpen)
+                Expanded(
+                    child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Calendar settings',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall),
+                              Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                  child: Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 12,
+                                      children: [
+                                        Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Text(
+                                                  'Auto-refresh (5 min)'),
+                                              Switch(
+                                                  value: autoSync,
+                                                  onChanged:
+                                                      busy ? null : setAutoSync)
+                                            ]),
+                                        Text(lastSync == null
+                                            ? 'Not yet synchronized'
+                                            : 'Last sync: ${MaterialLocalizations.of(context).formatShortDate(lastSync!)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(lastSync!))}'),
+                                      ])),
+                              Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Wrap(
+                                      spacing: 12,
+                                      runSpacing: 8,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        if (collections.isEmpty)
+                                          const Text(
+                                              'No event calendars found. Create a calendar to get started.'),
+                                        if (collections.isNotEmpty)
+                                          const Text("New event destination"),
+                                        if (collections.isNotEmpty)
+                                          DropdownButton<CalendarCollection>(
+                                              hint: const Text(
+                                                  "New event destination"),
+                                              value: selected,
+                                              items: collections
+                                                  .map((c) => DropdownMenuItem(
+                                                      value: c,
+                                                      child: Text(c.name)))
+                                                  .toList(),
+                                              onChanged: busy
+                                                  ? null
+                                                  : (c) {
+                                                      setState(() {
+                                                        selected = c;
+                                                      });
+                                                    }),
+                                        IconButton(
+                                            tooltip: 'Refresh calendars',
+                                            onPressed:
+                                                busy ? null : refreshCalendars,
+                                            icon: const Icon(Icons.sync)),
+                                        IconButton(
+                                            tooltip: 'Create calendar',
+                                            onPressed: busy
+                                                ? null
+                                                : () => manageCalendar(),
+                                            icon: const Icon(Icons
+                                                .create_new_folder_outlined)),
+                                        if (selected != null)
+                                          IconButton(
+                                              tooltip: 'Rename calendar',
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => manageCalendar(
+                                                      rename: true),
+                                              icon: const Icon(Icons
+                                                  .drive_file_rename_outline)),
+                                      ])),
+                              const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: Text(
+                                      'Credentials, calendar visibility and synchronization preferences remain in this session only.')),
+                              OutlinedButton.icon(
+                                  onPressed: busy ? null : logout,
+                                  icon: const Icon(Icons.logout),
+                                  label: const Text('Sign out')),
+                            ])))
+              else ...[
+                Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          for (final c in collections)
-                            Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: FilterChip(
-                                    label: Text(c.name),
-                                    selected: visible.contains(c.uri),
-                                    avatar: Icon(Icons.circle,
-                                        size: 14,
-                                        color: calendarColor(context,
-                                            collections.indexOf(c) % 4)),
-                                    onSelected: busy
-                                        ? null
-                                        : (checked) {
-                                            setState(() {
-                                              if (checked) {
-                                                visible.add(c.uri);
-                                              } else {
-                                                visible.remove(c.uri);
-                                              }
-                                              events = [];
-                                              lastSync = null;
-                                            });
-                                            run(reload);
-                                          }))
+                          if (selected != null)
+                            Text('New events: ${selected!.name}'),
+                          DropdownButton<CalendarView>(
+                              value: view,
+                              items: CalendarView.values
+                                  .map((v) => DropdownMenuItem(
+                                      value: v,
+                                      child: Text(v.name[0].toUpperCase() +
+                                          v.name.substring(1))))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() {
+                                    view = v;
+                                    if (![
+                                      CalendarView.agenda,
+                                      CalendarView.schedule
+                                    ].contains(v)) {
+                                      lastCalendarView = v;
+                                    }
+                                  });
+                                }
+                              }),
+                          SizedBox(
+                              width: 260,
+                              child: TextField(
+                                  controller: search,
+                                  onChanged: (v) => setState(() => query = v),
+                                  decoration: InputDecoration(
+                                      labelText: 'Search events',
+                                      prefixIcon: const Icon(Icons.search),
+                                      suffixIcon: query.isEmpty
+                                          ? null
+                                          : IconButton(
+                                              tooltip: 'Clear search',
+                                              onPressed: () => setState(() {
+                                                    search.clear();
+                                                    query = '';
+                                                  }),
+                                              icon: const Icon(Icons.close))))),
                         ])),
-              Expanded(
-                  child: LayoutBuilder(
-                      builder: (context, c) => SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 100),
-                          child: showPicker && c.maxWidth >= 800
-                              ? Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                      Expanded(flex: 5, child: datePicker()),
-                                      const SizedBox(width: 16),
-                                      Expanded(flex: 4, child: eventList())
-                                    ])
-                              : Column(children: [
-                                  if (showPicker) datePicker(),
-                                  eventList()
-                                ]))))
+                if (collections.isNotEmpty)
+                  SizedBox(
+                      height: 54,
+                      child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          children: [
+                            for (final c in collections)
+                              Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: FilterChip(
+                                      label: Text(c.name),
+                                      selected: visible.contains(c.uri),
+                                      avatar: Icon(Icons.circle,
+                                          size: 14,
+                                          color: calendarColor(context,
+                                              collections.indexOf(c) % 4)),
+                                      onSelected: busy
+                                          ? null
+                                          : (checked) {
+                                              setState(() {
+                                                if (checked) {
+                                                  visible.add(c.uri);
+                                                } else {
+                                                  visible.remove(c.uri);
+                                                }
+                                                events = [];
+                                                lastSync = null;
+                                              });
+                                              run(reload);
+                                            }))
+                          ])),
+                Expanded(
+                    child: LayoutBuilder(
+                        builder: (context, c) => SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 100),
+                            child: showPicker && c.maxWidth >= 800
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                        Expanded(flex: 5, child: datePicker()),
+                                        const SizedBox(width: 16),
+                                        Expanded(flex: 4, child: eventList())
+                                      ])
+                                : Column(children: [
+                                    if (showPicker) datePicker(),
+                                    eventList()
+                                  ]))))
+              ]
             ])));
 }
 
