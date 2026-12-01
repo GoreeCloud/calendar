@@ -9,6 +9,7 @@ import 'month_board.dart';
 import 'calendar_overlay.dart';
 import 'time_grid.dart';
 import 'ics_export.dart';
+import 'event_details.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -261,6 +262,18 @@ class _CalendarHomeState extends State<CalendarHome>
     });
   }
 
+  Future<void> showEvent(CalendarEvent e) async {
+    final owner = ownerOf(collections, e);
+    if (owner == null || busy) return;
+    final choice = await showDialog<String>(
+        context: context,
+        builder: (_) => EventDetails(event: e, calendarName: owner.name));
+    if (!mounted) return;
+    if (choice == 'edit' && e.editable) await edit(e);
+    if (choice == 'export') await exportEvent(e);
+    if (choice == 'delete' && e.editable) await delete(e);
+  }
+
   Future<void> edit([CalendarEvent? e]) async {
     if (selected == null || busy) return;
     final destination = e == null ? selected : ownerOf(collections, e);
@@ -391,7 +404,7 @@ class _CalendarHomeState extends State<CalendarHome>
       day: day,
       events: events,
       onDay: (d) => setState(() => day = d),
-      onEvent: edit,
+      onEvent: showEvent,
       tone: (e) => calendarTone(collections, e),
       busy: busy);
 
@@ -448,7 +461,7 @@ class _CalendarHomeState extends State<CalendarHome>
                     week: view == CalendarView.week,
                     tone: (e) => calendarTone(collections, e),
                     busy: busy,
-                    onEvent: edit),
+                    onEvent: showEvent),
               if (view == CalendarView.year)
                 for (var row = 0; row < 4; row++)
                   Row(children: [
@@ -516,7 +529,7 @@ class _CalendarHomeState extends State<CalendarHome>
                 title: Text(e.title),
                 subtitle: Text(
                     '${e.start == null ? 'Advanced date: ${e.field('DTSTART') ?? 'Unknown'}' : MaterialLocalizations.of(context).formatShortDate(e.start!) + (e.allDay ? ' · All day' : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(e.start!))}')} · ${ownerOf(collections, e)?.name ?? 'Unknown calendar'}${e.editable ? '' : ' · Read only'}${e.location.isEmpty ? '' : '\n${e.location}'}'),
-                onTap: busy ? null : () => edit(e),
+                onTap: busy ? null : () => showEvent(e),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
                       tooltip: "Export ICS",
