@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
@@ -23,7 +24,42 @@ class CalendarHome extends StatefulWidget {
   State<CalendarHome> createState() => _CalendarHomeState();
 }
 
-class _CalendarHomeState extends State<CalendarHome> {
+class _CalendarHomeState extends State<CalendarHome>
+    with WidgetsBindingObserver {
+  Timer? _syncTimer;
+  bool autoSync = false;
+  bool foreground = true;
+  DateTime? lastSync;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    foreground = WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+  }
+
+  void setAutoSync(bool enabled) {
+    _syncTimer?.cancel();
+    setState(() => autoSync = enabled);
+    if (enabled) {
+      _syncTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+        if (mounted &&
+            foreground &&
+            client != null &&
+            selected != null &&
+            !busy &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          run(reload);
+        }
+      });
+    }
+  }
+
   final server = TextEditingController(
       text: kIsWeb
           ? Uri.base.resolve('/dav/').toString()
@@ -45,6 +81,8 @@ class _CalendarHomeState extends State<CalendarHome> {
   DateTime get month => DateTime(day.year, day.month);
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncTimer?.cancel();
     client?.close();
     server.dispose();
     user.dispose();
@@ -101,7 +139,12 @@ class _CalendarHomeState extends State<CalendarHome> {
     final list = await client!.events(selected!);
     list.sort((a, b) =>
         (a.start ?? DateTime(9999)).compareTo(b.start ?? DateTime(9999)));
-    if (mounted) setState(() => events = list);
+    if (mounted) {
+      setState(() {
+        events = list;
+        lastSync = DateTime.now();
+      });
+    }
   }
 
   bool occurs(CalendarEvent e, DateTime date) {
@@ -113,6 +156,7 @@ class _CalendarHomeState extends State<CalendarHome> {
   }
 
   void logout() {
+    _syncTimer?.cancel();
     client?.close();
     setState(() {
       client = null;
@@ -123,6 +167,8 @@ class _CalendarHomeState extends State<CalendarHome> {
       password.clear();
       search.clear();
       query = "";
+      autoSync = false;
+      lastSync = null;
     });
   }
 
@@ -498,6 +544,22 @@ class _CalendarHomeState extends State<CalendarHome> {
           : SafeArea(
               child: Column(children: [
               if (busy) const LinearProgressIndicator(),
+              Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Text('Auto-refresh (5 min)'),
+                          Switch(
+                              value: autoSync,
+                              onChanged: busy ? null : setAutoSync)
+                        ]),
+                        Text(lastSync == null
+                            ? 'Not yet synchronized'
+                            : 'Last sync: ${MaterialLocalizations.of(context).formatShortDate(lastSync!)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(lastSync!))}'),
+                      ])),
               if (error != null)
                 Padding(
                     padding: const EdgeInsets.all(8),
@@ -527,6 +589,7 @@ class _CalendarHomeState extends State<CalendarHome> {
                                       setState(() {
                                         selected = c;
                                         events = [];
+                                        lastSync = null;
                                       });
                                       run(reload);
                                     }),
