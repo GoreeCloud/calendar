@@ -79,6 +79,14 @@ class EventDetails extends StatelessWidget {
                                   child: Column(children: [
                                 line(Icons.calendar_today, 'Calendar',
                                     calendarName),
+                                if (event.reminderMinutes != null)
+                                  line(
+                                      Icons.notifications_outlined,
+                                      'Event reminder',
+                                      '${event.reminderMinutes} minutes before'),
+                                if (event.field('RRULE') != null)
+                                  line(Icons.repeat, 'Recurrence',
+                                      event.field('RRULE')!),
                                 if (event.location.isNotEmpty)
                                   line(Icons.place_outlined, 'Location',
                                       event.location),
