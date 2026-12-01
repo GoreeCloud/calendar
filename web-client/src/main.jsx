@@ -12,20 +12,20 @@ import {dayOnly,addDays,weekStart,overlaps,occurs,viewEvents,stepDate} from './v
 const fmtDate=d=>d.toLocaleDateString(undefined,{dateStyle:'full'});
 const fmtTime=d=>d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 function App(){
- const [client,setClient]=useState(null),[calendars,setCalendars]=useState([]),[selected,setSelected]=useState(null),[events,setEvents]=useState([]),[day,setDay]=useState(dayOnly(new Date())),[view,setView]=useState("Month"),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(null),[managing,setManaging]=useState(null),[autoSync,setAutoSync]=useState(false),[lastSync,setLastSync]=useState(null),[visible,setVisible]=useState([]),[settingsOpen,setSettingsOpen]=useState(false),[lastCalendarView,setLastCalendarView]=useState("Month");
+ const [client,setClient]=useState(null),[calendars,setCalendars]=useState([]),[selected,setSelected]=useState(null),[events,setEvents]=useState([]),[day,setDay]=useState(dayOnly(new Date())),[view,setView]=useState("Month"),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(null),[managing,setManaging]=useState(null),[autoSync,setAutoSync]=useState(false),[lastSync,setLastSync]=useState(null),[visible,setVisible]=useState([]),[details,setDetails]=useState(null),[settingsOpen,setSettingsOpen]=useState(false),[lastCalendarView,setLastCalendarView]=useState("Month");
  const locked=useRef(false);
  const destination=settingsOpen?'Settings':view==='Agenda'?'Agenda':view==='Schedule'?'Upcoming':'Calendar';
  function navigate(next){setSettingsOpen(next==='Settings');setSearch('');if(next==='Calendar')setView(lastCalendarView);if(next==='Agenda')setView('Agenda');if(next==='Upcoming')setView('Schedule');}
 
  function acceptEvents(list){setEvents(list);setLastSync(new Date());}
  React.useEffect(()=>{
-   if(!autoSync||!client||!selected||editing||managing)return;
+   if(!autoSync||!client||!selected||editing||managing||details)return;
    const timer=setInterval(()=>{if(document.visibilityState==='visible'&&!locked.current)refresh();},300000);
    return ()=>clearInterval(timer);
- },[autoSync,client,selected,editing,managing,visible,calendars]);
+ },[autoSync,client,selected,editing,managing,visible,calendars,details]);
  async function run(fn){if(locked.current)return;locked.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error&&/^(Sign-in|Calendar|CalDAV|Unsafe|Advanced|Enter|Unexpected|Invalid)/.test(e.message)?e.message:'Unable to complete the calendar request.');}finally{locked.current=false;setBusy(false);}}
  async function signIn(e){e.preventDefault();const form=e.currentTarget;const data=new FormData(form);await run(async()=>{const c=new CalDav(String(data.get('user')).trim(),String(data.get('password')));try{const cs=await c.discover(),s=cs[0]??null;const es=s?await loadVisible(cs,[s.uri],x=>c.events(x)):[];setClient(c);setCalendars(cs);setSelected(s);setVisible(s?[s.uri]:[]);if(s)acceptEvents(es);else setLastSync(null);form.reset();}catch(error){c.close();throw error;}});}
- function signOut(){client.close();setClient(null);setCalendars([]);setSelected(null);setEvents([]);setEditing(null);setManaging(null);setSearch('');setError('');setAutoSync(false);setLastSync(null);setVisible([]);setSettingsOpen(false);setView("Month");setLastCalendarView("Month");}
+ function signOut(){client.close();setClient(null);setCalendars([]);setSelected(null);setEvents([]);setEditing(null);setDetails(null);setManaging(null);setSearch('');setError('');setAutoSync(false);setLastSync(null);setVisible([]);setSettingsOpen(false);setView("Month");setLastCalendarView("Month");}
  function refresh(){return run(async()=>{if(selected)acceptEvents(await loadVisible(calendars,visible,x=>client.events(x)));});}
  function select(uri){setSelected(calendars.find(c=>c.uri===uri));}
  function toggleCalendar(uri){return run(async()=>{const next=visible.includes(uri)?visible.filter(x=>x!==uri):[...visible,uri];setVisible(next);setEvents([]);setLastSync(null);acceptEvents(await loadVisible(calendars,next,x=>client.events(x)));});}
@@ -42,7 +42,7 @@ function App(){
     setCalendars(updated);setSelected(found);setEvents([]);setLastSync(null);const next=[...new Set([...visible.filter(uri=>updated.some(c=>c.uri===uri)),found.uri])];setVisible(next);acceptEvents(await loadVisible(updated,next,x=>client.events(x)));
   }catch{throw Error('Calendar change was not fully confirmed. Refresh calendars before another attempt.');}
  });}
- function open(e=null){const destination=e?ownerOf(calendars,e):selected;if(!destination){setError("Calendar owner could not be verified.");return;}setEditing({event:e,destination});}
+ function open(e=null){if(e){const destination=ownerOf(calendars,e);if(!destination){setError("Calendar owner could not be verified.");return;}setDetails({event:e,destination});return;}const destination=e?ownerOf(calendars,e):selected;if(!destination){setError("Calendar owner could not be verified.");return;}setEditing({event:e,destination});}
  async function save(draft){await run(async()=>{await client.save(editing.destination,draft,editing.event);setEditing(null);acceptEvents(await loadVisible(calendars,visible,x=>client.events(x)));});}
  async function remove(e){const owner=ownerOf(calendars,e);if(!owner){setError('Calendar owner could not be verified.');return;}if(!window.confirm('Delete this event from '+owner.name+'?'))return;await run(async()=>{await client.remove(e);setEditing(null);acceptEvents(await loadVisible(calendars,visible,x=>client.events(x)));});}
  return <main className="gc-app" data-gc-theme="auto" data-gc-accent="lagoon">
@@ -61,6 +61,7 @@ function App(){
   </section>}
   <section className="panel events"><h2>{search.trim()?'Search results ('+shown.length+')':view==='Agenda'?'All events':view==='Schedule'?'Upcoming events':view==='Week'?'This week':fmtDate(day)}</h2>{view!=='Agenda'&&events.some(e=>!e.start)&&<small>Advanced date formats are listed in Agenda.</small>}{events.some(e=>e.recurring)&&<p><small>Simple daily/weekly series are read only; complex rules and timezone exceptions are not expanded. Schedule expands supported series 90 days ahead.</small></p>}{!shown.length&&<p>No events to display.</p>}{shown.map(e=><button className="event" key={e.uri+":"+(e.start?.toISOString()??"")} disabled={busy} onClick={()=>open(e)}><strong>{e.title}</strong><span>{e.start?(e.start.toLocaleDateString()+' · '+(e.allDay?'All day':fmtTime(e.start))):(e.rawStart??'Unknown date')}{!e.editable?' · Read only':''} · {ownerOf(calendars,e)?.name??'Unknown calendar'}</span>{e.location&&<small>{e.location}</small>}</button>)}</section></div></>}<nav className="bottom-nav" aria-label="Calendar sections">{["Calendar","Agenda","Upcoming","Settings"].map(x=><button key={x} aria-current={destination===x?"page":undefined} onClick={()=>navigate(x)}>{x}</button>)}</nav></div>}
   {managing&&<CalendarNameDialog rename={managing.rename} initial={managing.rename?selected.name:''} busy={busy} error={error} close={()=>setManaging(null)} save={manage}/>}
+  {details&&<EventDetails event={details.event} calendarName={details.destination.name} close={()=>setDetails(null)} edit={()=>{setEditing(details);setDetails(null);}} remove={()=>{const e=details.event;setDetails(null);remove(e);}}/>}
   {editing&&<Editor key={editing.event?.uri??'new'} event={editing.event} calendarName={editing.destination.name} day={day} busy={busy} requestError={error} close={()=>setEditing(null)} save={save} remove={remove}/>}
  </main>;
 }
@@ -68,6 +69,14 @@ function CalendarNameDialog({rename,initial,busy,error,close,save}){
  const dialog=useRef(null);const [name,setName]=useState(initial);
  React.useEffect(()=>{dialog.current.showModal();},[]);
  return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy)close();}}><h2>{rename?'Rename calendar':'Create calendar'}</h2><form onSubmit={e=>{e.preventDefault();if(name.trim())save(name.trim());}}><label>Calendar name<input autoFocus required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy||!name.trim()}>{rename?'Rename':'Create'}</button></div></form></dialog>;
+}
+function EventDetails({event,calendarName,close,edit,remove}){
+ const ref=useRef(null),[error,setError]=useState('');
+ React.useEffect(()=>{ref.current.showModal();},[]);
+ const end=event.allDay&&event.end?addDays(event.end,-1):event.end;
+ const date=(d,raw)=>d?fmtDate(d)+(event.allDay?'':' · '+fmtTime(d)):raw??'Unknown date';
+ function exportEvent(){if(!window.confirm('Export the original resource, including private notes and recurring-series data?'))return;try{downloadResource(event);}catch{setError('Calendar export failed.');}}
+ return <dialog ref={ref} onCancel={e=>{e.preventDefault();close();}}><h2>{event.title}</h2><dl className="event-details"><dt>Calendar</dt><dd>{calendarName}</dd><dt>Starts</dt><dd>{date(event.start,event.rawStart)}</dd><dt>{event.allDay?'Last day (inclusive)':'Ends'}</dt><dd>{date(end)}</dd>{event.location&&<><dt>Location</dt><dd>{event.location}</dd></>}{event.description&&<><dt>Notes</dt><dd>{event.description}</dd></>}</dl>{!event.editable&&<p>Read only · Advanced or unversioned resource. Original data is preserved.</p>}{error&&<p role="alert">{error}</p>}<div className="actions"><button onClick={close}>Close</button><button onClick={exportEvent}>Export ICS</button>{event.editable&&<><button onClick={remove}>Delete</button><button className="primary" onClick={edit}>Edit</button></>}</div></dialog>;
 }
 function Editor({event,calendarName,day,busy,requestError,close,save,remove}){
  const [allDay,setAllDay]=useState(event?.allDay??false);

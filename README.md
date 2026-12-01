@@ -33,3 +33,4 @@ Combined feature acceptance, hosted CI, physical Android and Linux accessibility
 MIT license. Vendor adapter retains its upstream MIT notice.
 
 - Dedicated Calendar, Agenda, Upcoming and Settings navigation; calendar management and sync controls live in Settings.
+- Event details are read-first; edit, export and delete require explicit actions, with source calendar and inclusive last day for all-day events.
