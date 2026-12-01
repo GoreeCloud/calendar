@@ -570,8 +570,10 @@ class _CalendarHomeState extends State<CalendarHome>
                     .headlineSmall
                     ?.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
-            const Text(
-                'Connect an existing event calendar by refreshing, or create a new one on your CalDAV server.',
+            Text(
+                client!.nonEventCalendars > 0
+                    ? 'Connected successfully. Found ${client!.nonEventCalendars} non-event calendar(s), such as task lists. Create an event calendar or refresh.'
+                    : 'No event calendars were advertised by the server. Refresh or create a calendar.',
                 textAlign: TextAlign.center),
             const SizedBox(height: 20),
             FilledButton.icon(
@@ -650,6 +652,12 @@ class _CalendarHomeState extends State<CalendarHome>
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         settingsSection('Calendars', [
+          if (client!.lastDiscovery != null)
+            ListTile(
+                leading: const Icon(Icons.check_circle_outline),
+                title: const Text('Calendar discovery'),
+                subtitle: Text(
+                    '${collections.length} event calendars · ${client!.nonEventCalendars} other calendars · Last checked ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(client!.lastDiscovery!))}')),
           if (collections.isEmpty)
             const ListTile(
                 leading: Icon(Icons.calendar_today_outlined),

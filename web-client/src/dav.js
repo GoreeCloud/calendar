@@ -58,6 +58,7 @@ export function calendarName(value){
 }
 export class CalDav {
   #authorization; #origin; #base; #home; #known=new Set(); #controller=new AbortController();
+  nonEventCalendars=0; lastDiscovery=null;
   constructor(user,password,origin=window.location.origin){
     if(!origin.startsWith('https://')||!user||user.includes(':')||!password)throw Error('Use HTTPS and enter valid Radicale credentials.');
     this.#origin=origin;this.#base=origin+'/dav/';
@@ -92,14 +93,17 @@ export class CalDav {
     if(!home)throw Error('Calendar home not found.');
     const target=this.href(source,home);
     if(!new URL(target).pathname.endsWith("/"))throw Error("Unexpected calendar home path.");
-    this.#home=target;
-    const result=[];
+    const result=[],seen=new Set();let skipped=0;
     for(const row of responses(await this.prop(target,'<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>','1'))){
       const p=props(row);if(!p.some(x=>first(x,CAL,'calendar')))continue;
-      const comp=p.flatMap(x=>all(x,CAL,'comp'));if(comp.length&&!comp.some(x=>x.getAttribute('name')==='VEVENT'))continue;
-      const path=first(row,DAV,'href')?.textContent;if(path)result.push({uri:this.href(target,path),name:val(row,DAV,'displayname')??'Calendar'});
+      const path=first(row,DAV,'href')?.textContent;if(!path)throw Error('Calendar collection has no resource URL.');
+      const uri=this.href(target,path),pathname=new URL(uri).pathname;
+      if(!pathname.endsWith('/')||!pathname.startsWith(new URL(target).pathname)||/%2f|%5c/i.test(pathname))throw Error('Unexpected calendar collection path.');
+      if(seen.has(uri))continue;seen.add(uri);
+      const comp=p.flatMap(x=>all(x,CAL,'comp'));if(comp.length&&!comp.some(x=>x.getAttribute('name')?.toUpperCase()==='VEVENT')){skipped++;continue;}
+      result.push({uri,name:val(row,DAV,'displayname')?.trim()||'Calendar'});
     }
-    this.#known=new Set(result.map(c=>c.uri));
+    this.#home=target;this.#known=new Set(result.map(c=>c.uri));this.nonEventCalendars=skipped;this.lastDiscovery=new Date();
     return result;
   }
   async createCalendar(name){
