@@ -8,16 +8,22 @@ import {dayOnly,addDays,weekStart,overlaps,occurs,viewEvents,stepDate} from './v
 const fmtDate=d=>d.toLocaleDateString(undefined,{dateStyle:'full'});
 const fmtTime=d=>d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 function App(){
- const [client,setClient]=useState(null),[calendars,setCalendars]=useState([]),[selected,setSelected]=useState(null),[events,setEvents]=useState([]),[day,setDay]=useState(dayOnly(new Date())),[view,setView]=useState("Month"),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(null),[managing,setManaging]=useState(null);
+ const [client,setClient]=useState(null),[calendars,setCalendars]=useState([]),[selected,setSelected]=useState(null),[events,setEvents]=useState([]),[day,setDay]=useState(dayOnly(new Date())),[view,setView]=useState("Month"),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(null),[managing,setManaging]=useState(null),[autoSync,setAutoSync]=useState(false),[lastSync,setLastSync]=useState(null);
  const locked=useRef(false);
+ function acceptEvents(list){setEvents(list);setLastSync(new Date());}
+ React.useEffect(()=>{
+   if(!autoSync||!client||!selected||editing||managing)return;
+   const timer=setInterval(()=>{if(document.visibilityState==='visible'&&!locked.current)refresh();},300000);
+   return ()=>clearInterval(timer);
+ },[autoSync,client,selected,editing,managing]);
  async function run(fn){if(locked.current)return;locked.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error&&/^(Sign-in|Calendar|CalDAV|Unsafe|Advanced|Enter|Unexpected|Invalid)/.test(e.message)?e.message:'Unable to complete the calendar request.');}finally{locked.current=false;setBusy(false);}}
- async function signIn(e){e.preventDefault();const form=e.currentTarget;const data=new FormData(form);await run(async()=>{const c=new CalDav(String(data.get('user')).trim(),String(data.get('password')));try{const cs=await c.discover(),s=cs[0]??null;const es=s?await c.events(s):[];setClient(c);setCalendars(cs);setSelected(s);setEvents(es);form.reset();}catch(error){c.close();throw error;}});}
- function signOut(){client.close();setClient(null);setCalendars([]);setSelected(null);setEvents([]);setEditing(null);setManaging(null);setSearch('');setError('');}
- function refresh(){return run(async()=>{if(selected)setEvents(await client.events(selected));});}
- function select(uri){return run(async()=>{const c=calendars.find(c=>c.uri===uri);setEvents([]);setSelected(c);setEvents(await client.events(c));});}
+ async function signIn(e){e.preventDefault();const form=e.currentTarget;const data=new FormData(form);await run(async()=>{const c=new CalDav(String(data.get('user')).trim(),String(data.get('password')));try{const cs=await c.discover(),s=cs[0]??null;const es=s?await c.events(s):[];setClient(c);setCalendars(cs);setSelected(s);if(s)acceptEvents(es);else setLastSync(null);form.reset();}catch(error){c.close();throw error;}});}
+ function signOut(){client.close();setClient(null);setCalendars([]);setSelected(null);setEvents([]);setEditing(null);setManaging(null);setSearch('');setError('');setAutoSync(false);setLastSync(null);}
+ function refresh(){return run(async()=>{if(selected)acceptEvents(await client.events(selected));});}
+ function select(uri){return run(async()=>{const c=calendars.find(c=>c.uri===uri);setEvents([]);setLastSync(null);setSelected(c);acceptEvents(await client.events(c));});}
  const month=new Date(day.getFullYear(),day.getMonth(),1),grid=addDays(month,-month.getDay());
  const shown=viewEvents(events,view,day,search),showPicker=!search.trim()&&!['Agenda','Schedule'].includes(view);
- function refreshCalendars(){return run(async()=>{const updated=await client.discover(),found=updated.find(c=>c.uri===selected?.uri)??updated[0]??null;setCalendars(updated);setSelected(found);setEvents([]);if(found)setEvents(await client.events(found));});}
+ function refreshCalendars(){return run(async()=>{const updated=await client.discover(),found=updated.find(c=>c.uri===selected?.uri)??updated[0]??null;setCalendars(updated);setSelected(found);setEvents([]);setLastSync(null);if(found)acceptEvents(await client.events(found));});}
  async function manage(name){await run(async()=>{
   const operation=managing;setManaging(null);
   try{
@@ -25,18 +31,18 @@ function App(){
     if(operation.rename)await client.renameCalendar(selected,name);
     const updated=await client.discover(),found=updated.find(c=>c.uri===target&&c.name===name);
     if(!found)throw Error('Readback mismatch');
-    setCalendars(updated);setSelected(found);setEvents([]);setEvents(await client.events(found));
+    setCalendars(updated);setSelected(found);setEvents([]);setLastSync(null);acceptEvents(await client.events(found));
   }catch{throw Error('Calendar change was not fully confirmed. Refresh calendars before another attempt.');}
  });}
  function open(e=null){setEditing({event:e});}
- async function save(draft){await run(async()=>{await client.save(selected,draft,editing.event);setEditing(null);setEvents(await client.events(selected));});}
- async function remove(e){if(!window.confirm('Delete this event from Radicale?'))return;await run(async()=>{await client.remove(e);setEditing(null);setEvents(await client.events(selected));});}
+ async function save(draft){await run(async()=>{await client.save(selected,draft,editing.event);setEditing(null);acceptEvents(await client.events(selected));});}
+ async function remove(e){if(!window.confirm('Delete this event from Radicale?'))return;await run(async()=>{await client.remove(e);setEditing(null);acceptEvents(await client.events(selected));});}
  return <main className="gc-app" data-gc-theme="auto" data-gc-accent="lagoon">
   <header><div className="brand"><span aria-hidden="true" className="mark">▦</span><strong>GoreeCloud Calendar</strong></div>{client&&<nav><button disabled={busy} onClick={()=>setDay(dayOnly(new Date()))}>Today</button><button disabled={busy} onClick={refresh}>Refresh</button><button disabled={busy} onClick={signOut}>Sign out</button></nav>}</header>
   {error&&<p role="alert" className="error">{error}</p>}
   {!client?<section className="login panel"><h1>Your time. Your cloud.</h1><p>Sign in to your existing Radicale account. Your calendar stays on your server.</p><form onSubmit={signIn}><label>Username<input name="user" autoComplete="username" required maxLength="250"/></label><label>Password<input name="password" type="password" autoComplete="current-password" required maxLength="1000"/></label><button className="primary" disabled={busy}>{busy?'Connecting…':'Sign in'}</button></form><small>Credentials are held only in memory during this session.</small></section>:
   <div className="workspace"><div className="toolbar"><label>Calendar<select value={selected?.uri??''} disabled={busy} onChange={e=>select(e.target.value)}>{!calendars.length&&<option value="">No event calendars</option>}{calendars.map(c=><option key={c.uri} value={c.uri}>{c.name}</option>)}</select></label><button disabled={busy} onClick={refreshCalendars}>Refresh calendars</button><button disabled={busy} onClick={()=>{setError('');setManaging({rename:false});}}>Create calendar</button>{selected&&<button disabled={busy} onClick={()=>{setError('');setManaging({rename:true});}}>Rename calendar</button>}<label>View<select value={view} onChange={e=>setView(e.target.value)}>{['Day','Week','Month','Year','Agenda','Schedule'].map(v=><option key={v}>{v}</option>)}</select></label><label>Search events<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Title, location, notes"/></label><button className="primary" disabled={!selected||busy} onClick={()=>open()}>＋ New event</button></div>
-  <div aria-live="polite" className="progress">{busy?'Synchronizing…':''}</div><div className={'layout '+(!showPicker?'agenda':'')}>
+  <div className="toolbar"><label><input type="checkbox" checked={autoSync} disabled={busy} onChange={e=>setAutoSync(e.target.checked)}/> Auto-refresh (5 min)</label><small>{lastSync?'Last sync: '+lastSync.toLocaleString():'Not yet synchronized'}</small></div><div aria-live="polite" className="progress">{busy?'Synchronizing…':''}</div><div className={'layout '+(!showPicker?'agenda':'')}>
   {showPicker&&view==='Month'&&<section className="panel month"><div className="month-head"><button aria-label="Previous month" onClick={()=>setDay(new Date(day.getFullYear(),day.getMonth()-1,1))}>‹</button><h2>{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button aria-label="Next month" onClick={()=>setDay(new Date(day.getFullYear(),day.getMonth()+1,1))}>›</button></div>
   <div className="grid">{Array.from({length:7},(_,i)=><div className="weekday" key={i}>{new Date(2026,10,1+i).toLocaleDateString(undefined,{weekday:'short'})}</div>)}{Array.from({length:42},(_,i)=>{const d=addDays(grid,i),count=expandRange(events,d,addDays(d,1)).filter(e=>occurs(e,d)).length;return <button key={dateKey(d)} className={'day '+(d.getMonth()!==month.getMonth()?'muted ':'')+(dateKey(d)===dateKey(new Date())?'today':'')} aria-pressed={dateKey(d)===dateKey(day)} aria-label={fmtDate(d)+', '+count+' events'} onClick={()=>setDay(d)}><span>{d.getDate()}</span>{count>0&&<span className="dot" aria-hidden="true"/>}</button>;})}</div></section>}
   {showPicker&&view!=='Month'&&<section className="panel month">
