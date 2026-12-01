@@ -35,3 +35,5 @@ MIT license. Vendor adapter retains its upstream MIT notice.
 - Dedicated Calendar, Agenda, Upcoming and Settings navigation; calendar management and sync controls live in Settings.
 - Event details are read-first; edit, export and delete require explicit actions, with source calendar and inclusive last day for all-day events.
 - Opt-in session-only in-app reminders for visible timed events starting within ten minutes. Foreground only, no OS notifications, no background delivery, no VALARM writes, no external transmission.
+
+- Session-only per-calendar palette customization using canonical Lagoon, Green, Amber and Neutral roles, with automatic reset. Colors apply to calendar chips, month bars and time grid without server metadata writes.

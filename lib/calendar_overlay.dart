@@ -63,7 +63,17 @@ Future<List<CalendarEvent>> loadVisible(
   return out;
 }
 
-int calendarTone(List<CalendarCollection> calendars, CalendarEvent event) {
+const calendarToneNames = ['Lagoon', 'Green', 'Amber', 'Neutral'];
+int collectionTone(List<CalendarCollection> calendars, CalendarCollection c,
+    Map<Uri, int> overrides) {
+  final tone = overrides[c.uri];
+  if (tone != null && tone >= 0 && tone < calendarToneNames.length) return tone;
+  final index = calendars.indexOf(c);
+  return index < 0 ? 0 : index % calendarToneNames.length;
+}
+
+int calendarTone(List<CalendarCollection> calendars, CalendarEvent event,
+    [Map<Uri, int> overrides = const {}]) {
   final c = ownerOf(calendars, event);
-  return c == null ? 0 : calendars.indexOf(c) % 4;
+  return c == null ? 0 : collectionTone(calendars, c, overrides);
 }
