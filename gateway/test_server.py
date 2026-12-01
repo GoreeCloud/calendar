@@ -1,5 +1,9 @@
 import unittest
-from server import target_path, valid_collection_mutation, is_event_collection_response, strong_etag
+import http.client
+import socket
+import threading
+from email.message import Message
+from server import target_path, valid_collection_mutation, is_event_collection_response, strong_etag, BoundedServer, Handler, unique_headers
 
 class Paths(unittest.TestCase):
     def test_valid(self):
@@ -35,6 +39,47 @@ class CalendarMetadata(unittest.TestCase):
         self.assertTrue(strong_etag('"v1"'))
         for invalid in (None,'*','W/"v1"','"v1", "v2"','""'):
             self.assertFalse(strong_etag(invalid))
+
+class GatewayHardening(unittest.TestCase):
+    def test_duplicate_sensitive_headers(self):
+        h=Message();h["Authorization"]="Basic fixture";h["Content-Length"]="2"
+        self.assertTrue(unique_headers(h))
+        h["Content-Length"]="9";self.assertFalse(unique_headers(h))
+    def test_controls_and_bad_utf8(self):
+        for path in ("/dav/a%09", "/dav/a%7f", "/dav/%ff"):
+            with self.assertRaises(ValueError): target_path(path)
+    def test_http_headers_and_cross_site(self):
+        srv=BoundedServer(("127.0.0.1",0),Handler,max_connections=2)
+        t=threading.Thread(target=srv.serve_forever,daemon=True);t.start()
+        try:
+            c=http.client.HTTPConnection("127.0.0.1",srv.server_port,timeout=3)
+            c.request("GET","/healthz");r=c.getresponse()
+            self.assertEqual(r.status,200);self.assertIn("frame-ancestors 'none'",r.getheader("Content-Security-Policy"));self.assertEqual(r.getheader("Cache-Control"),"no-store");r.read();c.close()
+            c=http.client.HTTPConnection("127.0.0.1",srv.server_port,timeout=3)
+            c.request("PROPFIND","/dav/",headers={"Sec-Fetch-Site":"same-site"});r=c.getresponse()
+            self.assertEqual(r.status,403);r.read();c.close()
+        finally:
+            srv.shutdown();srv.server_close();t.join()
+    def test_connection_cap_and_recovery(self):
+        srv=BoundedServer(("127.0.0.1",0),Handler,max_connections=1)
+        t=threading.Thread(target=srv.serve_forever,daemon=True);t.start()
+        hold=socket.create_connection(("127.0.0.1",srv.server_port),timeout=3)
+        try:
+            # Wait for the worker slot to be taken by a partial request.
+            import time
+            for _ in range(100):
+                if not srv.slots.acquire(blocking=False):break
+                srv.slots.release();time.sleep(.01)
+            else:self.fail("connection slot not occupied")
+            c=http.client.HTTPConnection("127.0.0.1",srv.server_port,timeout=3);c.request("GET","/healthz");r=c.getresponse();self.assertEqual(r.status,503);r.read();c.close()
+            hold.close()
+            for _ in range(100):
+                if srv.slots.acquire(blocking=False):srv.slots.release();break
+                time.sleep(.01)
+            else:self.fail("connection slot did not recover")
+            c=http.client.HTTPConnection("127.0.0.1",srv.server_port,timeout=3);c.request("GET","/healthz");r=c.getresponse();self.assertEqual(r.status,200);r.read();c.close()
+        finally:
+            hold.close();srv.shutdown();srv.server_close();t.join()
 
 if __name__ == "__main__":
     unittest.main()
