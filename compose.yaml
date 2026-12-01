@@ -5,6 +5,10 @@ services:
       CALDAV_UPSTREAM: ${CALDAV_UPSTREAM:-https://radicale.goreecloud.com/}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://calendar.goreecloud.com}
     read_only: true
+    pids_limit: 64
+    mem_limit: 384m
+    cpus: 1.0
+    init: true
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true

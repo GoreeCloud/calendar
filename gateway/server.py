@@ -3,6 +3,7 @@ import http.client
 import os
 import re
 import ssl
+import threading
 import xml.etree.ElementTree as ET
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,10 +13,13 @@ UPSTREAM = urlsplit(os.environ.get("CALDAV_UPSTREAM", "https://radicale.goreeclo
 if UPSTREAM.scheme != "https" or not UPSTREAM.hostname or UPSTREAM.username or UPSTREAM.password or UPSTREAM.query or UPSTREAM.fragment or not UPSTREAM.path.endswith("/"):
     raise RuntimeError("CALDAV_UPSTREAM must be a fixed HTTPS base URL ending in /")
 PUBLIC_ORIGIN = os.environ.get("PUBLIC_ORIGIN", "https://calendar.goreecloud.com")
-if urlsplit(PUBLIC_ORIGIN).scheme != "https" or urlsplit(PUBLIC_ORIGIN).path:
+origin = urlsplit(PUBLIC_ORIGIN)
+if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.path or origin.query or origin.fragment:
     raise RuntimeError("PUBLIC_ORIGIN must be an HTTPS origin")
 MAX_BODY = 1024 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
+MAX_CONNECTIONS = 24
+SOCKET_TIMEOUT = 15
 ROOT = Path(os.environ.get("WEB_ROOT", "/app/web")).resolve()
 METHODS = {"PROPFIND", "REPORT", "PUT", "DELETE", "MKCALENDAR", "PROPPATCH"}
 FORWARD = ("Authorization", "Content-Type", "Depth", "If-Match", "If-None-Match")
@@ -25,8 +29,8 @@ def target_path(path):
     if not path.startswith("/dav/") or "?" in path or "#" in path:
         raise ValueError("invalid path")
     relative = path[5:]
-    decoded = unquote(relative)
-    if any(c in decoded for c in ("\\", "%", "\x00", "\r", "\n")) or any(p in (".", "..") for p in decoded.split("/")) or "//" in decoded or decoded.startswith("/"):
+    decoded = unquote(relative, errors="strict")
+    if any(c in decoded for c in ("\\", "%")) or any(ord(c)<32 or ord(c)==127 for c in decoded) or any(p in (".", "..") for p in decoded.split("/")) or "//" in decoded or decoded.startswith("/"):
         raise ValueError("invalid path")
     return UPSTREAM.path + relative
 
@@ -97,6 +101,46 @@ def valid_collection_mutation(method, target, body):
     return True
 
 
+class BoundedServer(ThreadingHTTPServer):
+    """Cap open worker connections, including incomplete HTTP headers."""
+    daemon_threads = True
+    request_queue_size = 32
+    def __init__(self, *args, max_connections=MAX_CONNECTIONS, **kwargs):
+        self.slots = threading.BoundedSemaphore(max_connections)
+        super().__init__(*args, **kwargs)
+    def get_request(self):
+        sock, addr = super().get_request()
+        sock.settimeout(SOCKET_TIMEOUT)
+        return sock, addr
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            try:
+                request.settimeout(0.25)
+                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nRetry-After: 5\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request,client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request,client_address)
+        finally:
+            self.slots.release()
+    def handle_error(self, request, client_address):
+        # Never write request details, IP addresses or secrets to stderr.
+        pass
+
+def unique_headers(headers):
+    return all(len(headers.get_all(name, [])) <= 1 for name in (
+        "Authorization","Origin","Sec-Fetch-Site","Content-Length","Transfer-Encoding","Content-Type","Depth","If-Match","If-None-Match","Host"))
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     def __init__(self, *args, **kwargs):
@@ -108,6 +152,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; worker-src 'none'")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         super().end_headers()
     def reply(self, status, body=b"", headers=None):
@@ -130,11 +176,12 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
     def proxy(self):
         if self.command not in METHODS: return self.reply(405)
+        if not unique_headers(self.headers): return self.reply(400)
         try:
             target = target_path(self.path)
-        except ValueError:
+        except (ValueError, UnicodeError):
             return self.reply(400)
-        if self.headers.get("Origin") not in (None, PUBLIC_ORIGIN) or self.headers.get("Sec-Fetch-Site") == "cross-site":
+        if self.headers.get("Origin") not in (None, PUBLIC_ORIGIN) or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
             return self.reply(403)
         auth = self.headers.get("Authorization", "")
         if not re.fullmatch(r"Basic [A-Za-z0-9+/]+={0,2}",auth) or len(auth)>4096:
@@ -156,7 +203,7 @@ class Handler(SimpleHTTPRequestHandler):
             if self.command=="PUT" and not ((strong_etag(match) and none is None) or (match is None and none=="*")):
                 return self.reply(428)
         if self.headers.get("Depth") not in (None, "0", "1"): return self.reply(400)
-        self.connection.settimeout(25)
+        self.connection.settimeout(SOCKET_TIMEOUT)
         connection = http.client.HTTPSConnection(UPSTREAM.hostname,UPSTREAM.port or 443,timeout=25,context=ssl.create_default_context())
         try:
             body = self.rfile.read(length)
@@ -199,4 +246,4 @@ class Handler(SimpleHTTPRequestHandler):
     do_PROPFIND=do_REPORT=do_PUT=do_DELETE=do_MKCALENDAR=do_PROPPATCH=proxy
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0",8080),Handler).serve_forever()
+    BoundedServer(("0.0.0.0",8080),Handler).serve_forever()

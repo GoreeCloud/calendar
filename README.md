@@ -22,7 +22,7 @@ flutter build linux --release
 cd gateway && python3 -m unittest
 ```
 
-For web, build React into web-client/dist with the above command and use Docker Compose behind an HTTPS reverse proxy. Set CALDAV_UPSTREAM and PUBLIC_ORIGIN in an owner-controlled .env. The gateway forwards only bounded DAV operations to the configured HTTPS upstream, never follows redirects, does not store credentials, and binds to loopback by default. Review reverse proxy access logs and restrict them to avoid calendar identifiers. Do not publish an unencrypted endpoint. No live deployment or production acceptance is claimed.
+For web, build React into web-client/dist with the above command and use Docker Compose behind an HTTPS reverse proxy. Set CALDAV_UPSTREAM and PUBLIC_ORIGIN in an owner-controlled .env. The gateway forwards only bounded DAV operations to the configured HTTPS upstream, never follows redirects, does not store credentials, and binds to loopback by default. Review reverse proxy access logs and restrict them to avoid calendar identifiers. Gateway limits simultaneous connections to 24, rejects ambiguous headers and cross-origin browser requests, and serves a restrictive CSP. Compose applies CPU, memory and PID limits. These limits are not a substitute for upstream rate limiting or reverse-proxy timeout controls. Do not publish an unencrypted endpoint. No live deployment or production acceptance is claimed.
 
 Native clients use the configured HTTPS Radicale endpoint directly. Web uses its own origin at /dav/. Sign out clears the session; no persistent credentials or offline data are stored. Never commit credentials, user calendars or debug dumps.
 
