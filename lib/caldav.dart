@@ -1,0 +1,387 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:http/http.dart' as http;
+import 'package:xml/xml.dart';
+
+const dav = 'DAV:';
+const cal = 'urn:ietf:params:xml:ns:caldav';
+Iterable<XmlElement> elements(XmlNode n, String name, String ns) =>
+    n.descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == name && e.name.namespaceUri == ns);
+XmlElement? first(XmlNode n, String name, String ns) =>
+    elements(n, name, ns).firstOrNull;
+
+class DavFailure implements Exception {
+  final String message;
+  DavFailure(this.message);
+  @override
+  String toString() => message;
+}
+
+class CalendarCollection {
+  final Uri uri;
+  final String name;
+  CalendarCollection(this.uri, this.name);
+}
+
+class CalendarEvent {
+  final Uri uri;
+  final String? etag;
+  final String raw;
+  CalendarEvent(this.uri, this.etag, this.raw);
+  List<String> get lines =>
+      raw.replaceAll(RegExp(r'\r?\n[ \t]'), '').split(RegExp(r'\r?\n'));
+  List<String> get eventLines {
+    final all = lines;
+    final i = all.indexOf('BEGIN:VEVENT');
+    if (i < 0) return [];
+    final j = all.indexOf('END:VEVENT', i);
+    return j < 0 ? [] : all.sublist(i + 1, j);
+  }
+
+  String? field(String name) {
+    for (final l in eventLines) {
+      final i = l.indexOf(':');
+      if (i > 0 && l.substring(0, i).split(';').first.toUpperCase() == name) {
+        return l.substring(i + 1);
+      }
+    }
+    return null;
+  }
+
+  static String unescape(String s) => s.replaceAllMapped(
+      RegExp(r'\\([nN,;\\])'),
+      (m) => m[1]!.toLowerCase() == 'n' ? '\n' : m[1]!);
+  static String escape(String s) => s
+      .replaceAll(r'\', r'\\')
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll('\n', r'\n')
+      .replaceAll(';', r'\;')
+      .replaceAll(',', r'\,');
+  String get title => unescape(field('SUMMARY') ?? '(Untitled event)');
+  String get description => unescape(field('DESCRIPTION') ?? '');
+  String get location => unescape(field('LOCATION') ?? '');
+  bool get allDay => RegExp(r'^\d{8}$').hasMatch(field('DTSTART') ?? '');
+  static DateTime? date(String? s) {
+    if (s == null) return null;
+    final m = RegExp(r'^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?$')
+        .firstMatch(s);
+    if (m == null) return null;
+    int part(int i) => int.parse(m[i] ?? '0');
+    return m[4] == null
+        ? DateTime(part(1), part(2), part(3))
+        : DateTime.utc(part(1), part(2), part(3), part(4), part(5), part(6))
+            .toLocal();
+  }
+
+  DateTime? get start => date(field('DTSTART'));
+  DateTime? get end => date(field('DTEND'));
+  bool get editable {
+    const allowed = {
+      'UID',
+      'DTSTAMP',
+      'DTSTART',
+      'DTEND',
+      'SUMMARY',
+      'DESCRIPTION',
+      'LOCATION',
+      'SEQUENCE'
+    };
+    final l = lines.where((x) => x.isNotEmpty).toList();
+    final outside = l.where((x) => !eventLines.contains(x));
+    return etag != null &&
+        start != null &&
+        end != null &&
+        field('UID') != null &&
+        l.where((x) => x == 'BEGIN:VEVENT').length == 1 &&
+        outside.every((x) =>
+            x == 'BEGIN:VCALENDAR' ||
+            x == 'END:VCALENDAR' ||
+            x == 'BEGIN:VEVENT' ||
+            x == 'END:VEVENT' ||
+            x.startsWith('VERSION:') ||
+            x.startsWith('PRODID:') ||
+            x == 'CALSCALE:GREGORIAN') &&
+        eventLines.every((x) {
+          final i = x.indexOf(':');
+          if (i < 1) return false;
+          final key = x.substring(0, i);
+          return allowed.contains(key) ||
+              (allDay &&
+                  (key == 'DTSTART;VALUE=DATE' || key == 'DTEND;VALUE=DATE'));
+        });
+  }
+
+  static String stamp(DateTime dt, {bool allDay = false}) {
+    final t = allDay ? dt : dt.toUtc();
+    String p(int v) => v.toString().padLeft(2, '0');
+    final d = t.year.toString().padLeft(4, '0') + p(t.month) + p(t.day);
+    return allDay ? d : '${d}T${p(t.hour)}${p(t.minute)}${p(t.second)}Z';
+  }
+
+  static String fold(String line) {
+    final result = StringBuffer();
+    var bytes = 0;
+    for (final rune in line.runes) {
+      final ch = String.fromCharCode(rune);
+      final n = utf8.encode(ch).length;
+      if (bytes + n > 75) {
+        result.write('\r\n ');
+        bytes = 1;
+      }
+      result.write(ch);
+      bytes += n;
+    }
+    return result.toString();
+  }
+
+  static String build(
+      {required String uid,
+      required String title,
+      required DateTime start,
+      required DateTime end,
+      required bool allDay,
+      String description = '',
+      String location = '',
+      CalendarEvent? existing}) {
+    if (title.trim().isEmpty || !end.isAfter(start)) {
+      throw DavFailure('Enter a title and an end after the start.');
+    }
+    if (existing != null && !existing.editable) {
+      throw DavFailure('This event requires an advanced editor.');
+    }
+    final type = allDay ? ';VALUE=DATE' : '';
+    final sequence = (int.tryParse(existing?.field('SEQUENCE') ?? '0') ?? 0) +
+        (existing == null ? 0 : 1);
+    return '${[
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//GoreeCloud//Calendar//EN',
+      'CALSCALE:GREGORIAN',
+      'BEGIN:VEVENT',
+      'UID:${escape(uid)}',
+      'DTSTAMP:${stamp(DateTime.now())}',
+      'DTSTART$type:${stamp(start, allDay: allDay)}',
+      'DTEND$type:${stamp(end, allDay: allDay)}',
+      'SUMMARY:${escape(title)}',
+      'DESCRIPTION:${escape(description)}',
+      'LOCATION:${escape(location)}',
+      'SEQUENCE:$sequence',
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].map(fold).join('\r\n')}\r\n';
+  }
+}
+
+class CalDavClient {
+  final Uri base;
+  final String username;
+  final String _password;
+  final bool gateway;
+  final http.Client _client;
+  CalDavClient(this.base, this.username, this._password,
+      {this.gateway = false, http.Client? client})
+      : _client = client ?? http.Client() {
+    if (base.scheme != 'https' ||
+        base.userInfo.isNotEmpty ||
+        base.hasQuery ||
+        base.hasFragment ||
+        !base.path.endsWith('/')) {
+      throw DavFailure('Use an HTTPS server URL ending in /.');
+    }
+    if (username.isEmpty || username.contains(':') || _password.isEmpty) {
+      throw DavFailure('Enter a valid username and password.');
+    }
+  }
+  void close() => _client.close();
+  Uri href(Uri from, String value) {
+    final u = from.resolve(value);
+    if (u.origin != base.origin ||
+        u.userInfo.isNotEmpty ||
+        u.hasQuery ||
+        u.hasFragment) {
+      throw DavFailure('Server returned a URL outside the configured origin.');
+    }
+    if (gateway && !u.path.startsWith(base.path)) {
+      if (!value.startsWith('/') || value.startsWith('//')) {
+        throw DavFailure('Unexpected calendar path.');
+      }
+      return base.resolve(value.substring(1));
+    }
+    return u;
+  }
+
+  Future<http.Response> request(String method, Uri uri,
+      {String? body, Map<String, String> headers = const {}}) async {
+    if (uri.origin != base.origin ||
+        uri.userInfo.isNotEmpty ||
+        (gateway && !uri.path.startsWith(base.path))) {
+      throw DavFailure('Unsafe calendar URL.');
+    }
+    final req = http.Request(method, uri)
+      ..followRedirects = false
+      ..headers.addAll({
+        'Authorization':
+            'Basic ${base64Encode(utf8.encode('$username:$_password'))}',
+        ...headers
+      });
+    if (body != null) req.bodyBytes = utf8.encode(body);
+    final stream = await _client.send(req).timeout(const Duration(seconds: 25));
+    final builder = BytesBuilder();
+    await for (final chunk
+        in stream.stream.timeout(const Duration(seconds: 25))) {
+      builder.add(chunk);
+      if (builder.length > 8 * 1024 * 1024) {
+        throw DavFailure('Calendar response is too large.');
+      }
+    }
+    final res = http.Response.bytes(builder.takeBytes(), stream.statusCode,
+        headers: stream.headers);
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw DavFailure('Sign-in failed or access was denied.');
+    }
+    if (res.statusCode == 409 || res.statusCode == 412) {
+      throw DavFailure(
+          'Calendar changed on the server. Refresh before trying again.');
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw DavFailure('CalDAV request failed (${res.statusCode}).');
+    }
+    return res;
+  }
+
+  XmlDocument parse(http.Response r) {
+    final body = utf8.decode(r.bodyBytes);
+    if (body.contains(RegExp(r'<!DOCTYPE|<!ENTITY', caseSensitive: false))) {
+      throw DavFailure('Unsafe XML response.');
+    }
+    return XmlDocument.parse(body);
+  }
+
+  Future<XmlDocument> prop(Uri u, String props, {String depth = '0'}) async =>
+      parse(await request('PROPFIND', u,
+          headers: {
+            'Depth': depth,
+            'Content-Type': 'application/xml; charset=utf-8'
+          },
+          body:
+              '<d:propfind xmlns:d="DAV:" xmlns:c="$cal"><d:prop>$props</d:prop></d:propfind>'));
+  Iterable<XmlElement> responses(XmlDocument doc) =>
+      elements(doc, 'response', dav);
+  Iterable<XmlElement> successfulProps(XmlElement response) =>
+      elements(response, 'propstat', dav)
+          .where((p) => RegExp(r'\s200(?:\s|$)')
+              .hasMatch(first(p, 'status', dav)?.innerText ?? ''))
+          .map((p) => first(p, 'prop', dav))
+          .whereType<XmlElement>();
+  String? value(XmlElement response, String name, String ns,
+      {bool nestedHref = false}) {
+    for (final p in successfulProps(response)) {
+      final e = first(p, name, ns);
+      if (e != null) {
+        return nestedHref ? first(e, 'href', dav)?.innerText : e.innerText;
+      }
+    }
+    return null;
+  }
+
+  Future<List<CalendarCollection>> discover() async {
+    final initial = responses(await prop(
+            base, '<d:current-user-principal/><c:calendar-home-set/>'))
+        .first;
+    final principal =
+        value(initial, 'current-user-principal', dav, nestedHref: true);
+    var home = value(initial, 'calendar-home-set', cal, nestedHref: true);
+    var source = base;
+    if (home == null && principal != null) {
+      source = href(base, principal);
+      final p = responses(await prop(source, '<c:calendar-home-set/>')).first;
+      home = value(p, 'calendar-home-set', cal, nestedHref: true);
+    }
+    if (home == null) {
+      throw DavFailure('Server did not advertise a calendar home.');
+    }
+    final target = href(source, home);
+    final doc = await prop(target,
+        '<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>',
+        depth: '1');
+    final result = <CalendarCollection>[];
+    for (final r in responses(doc)) {
+      final p = successfulProps(r);
+      if (!p.any((x) => first(x, 'calendar', cal) != null)) continue;
+      final components = p.expand((x) => elements(x, 'comp', cal)).toList();
+      if (components.isNotEmpty &&
+          !components.any((x) => x.getAttribute('name') == 'VEVENT')) {
+        continue;
+      }
+      final path = first(r, 'href', dav)?.innerText;
+      if (path != null) {
+        result.add(CalendarCollection(
+            href(target, path), value(r, 'displayname', dav) ?? 'Calendar'));
+      }
+    }
+    return result;
+  }
+
+  Future<List<CalendarEvent>> events(CalendarCollection c) async {
+    final doc = parse(await request('REPORT', c.uri,
+        headers: {
+          'Depth': '1',
+          'Content-Type': 'application/xml; charset=utf-8'
+        },
+        body:
+            '<c:calendar-query xmlns:d="DAV:" xmlns:c="$cal"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"/></c:comp-filter></c:filter></c:calendar-query>'));
+    final out = <CalendarEvent>[];
+    for (final r in responses(doc)) {
+      final path = first(r, 'href', dav)?.innerText;
+      final data = value(r, 'calendar-data', cal);
+      if (path != null && data != null) {
+        out.add(
+            CalendarEvent(href(c.uri, path), value(r, 'getetag', dav), data));
+      }
+    }
+    return out;
+  }
+
+  Future<void> save(CalendarCollection c,
+      {required String title,
+      required DateTime start,
+      required DateTime end,
+      required bool allDay,
+      String description = '',
+      String location = '',
+      CalendarEvent? existing}) async {
+    final uid = existing?.field('UID') ??
+        List.generate(
+            16,
+            (_) => Random.secure()
+                .nextInt(256)
+                .toRadixString(16)
+                .padLeft(2, '0')).join();
+    final uri = existing?.uri ?? c.uri.resolve('$uid.ics');
+    final data = CalendarEvent.build(
+        uid: uid,
+        title: title,
+        start: start,
+        end: end,
+        allDay: allDay,
+        description: description,
+        location: location,
+        existing: existing);
+    await request('PUT', uri, body: data, headers: {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      if (existing == null) 'If-None-Match': '*' else 'If-Match': existing.etag!
+    });
+  }
+
+  Future<void> remove(CalendarEvent e) async {
+    if (!e.editable) {
+      throw DavFailure(
+          'Advanced or unversioned events cannot be deleted in this preview.');
+    }
+    await request('DELETE', e.uri, headers: {'If-Match': e.etag!});
+  }
+}

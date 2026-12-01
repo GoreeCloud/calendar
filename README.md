@@ -1,0 +1,31 @@
+# GoreeCloud Calendar
+
+Development preview of a privacy-first self-hosted calendar. Flutter renders the native Android and Linux interfaces (not a WebView) and compiles the same UI for web. Radicale remains the CalDAV authority.
+
+## Supported in this preview
+- Existing Radicale username/password via HTTPS Basic authentication, in-memory session only.
+- Calendar discovery, calendar selection, month and agenda views, manual refresh.
+- Read events; create, edit and delete simple UTC or all-day events with conditional ETags.
+- Unknown date types, recurrence, attendees, alarms and other advanced fields are not rewritten. Advanced events are read-only; recurrence is not expanded.
+- Canonical GoreeCloud UI Flutter adapter, pinned to the source revision in vendor/.
+
+## Build
+Use Flutter 3.27.4 / Dart 3.6.2.
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter build web --release --no-web-resources-cdn --pwa-strategy=none
+flutter build apk --debug
+flutter build linux --release
+cd gateway && python3 -m unittest
+```
+
+For web, build with the above command and use Docker Compose behind an HTTPS reverse proxy. Set CALDAV_UPSTREAM and PUBLIC_ORIGIN in an owner-controlled .env. The gateway forwards only bounded DAV operations to the configured HTTPS upstream, never follows redirects, does not store credentials, and binds to loopback by default. Review reverse proxy access logs and restrict them to avoid calendar identifiers. Do not publish an unencrypted endpoint. No live deployment or production acceptance is claimed.
+
+Native clients use the configured HTTPS Radicale endpoint directly. Web uses its own origin at /dav/. Sign out clears the session; no persistent credentials or offline data are stored. Never commit credentials, user calendars or debug dumps.
+
+## Remaining acceptance
+Real Radicale disposable-account roundtrip, protected CI, physical Android and Linux accessibility testing, signed distribution, recurrence/timezone fidelity, alarms, offline encrypted sync, verified MIPS integration and production deployment. No migration or server replacement.
+
+MIT license. Vendor adapter retains its upstream MIT notice.

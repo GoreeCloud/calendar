@@ -1,0 +1,596 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
+import 'caldav.dart';
+
+void main() => runApp(const CalendarApp());
+
+class CalendarApp extends StatelessWidget {
+  const CalendarApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+      title: 'GoreeCloud Calendar',
+      debugShowCheckedModeBanner: false,
+      theme: GoreeCloudFlutterTheme.build(brightness: Brightness.light),
+      darkTheme: GoreeCloudFlutterTheme.build(brightness: Brightness.dark),
+      home: const CalendarHome());
+}
+
+class CalendarHome extends StatefulWidget {
+  const CalendarHome({super.key});
+  @override
+  State<CalendarHome> createState() => _CalendarHomeState();
+}
+
+class _CalendarHomeState extends State<CalendarHome> {
+  final server = TextEditingController(
+      text: kIsWeb
+          ? Uri.base.resolve('/dav/').toString()
+          : 'https://radicale.goreecloud.com/');
+  final user = TextEditingController(), password = TextEditingController();
+  CalDavClient? client;
+  List<CalendarCollection> collections = [];
+  List<CalendarEvent> events = [];
+  CalendarCollection? selected;
+  bool busy = false, agenda = false;
+  String? error;
+  DateTime day = DateUtils.dateOnly(DateTime.now());
+  DateTime get month => DateTime(day.year, day.month);
+  @override
+  void dispose() {
+    client?.close();
+    server.dispose();
+    user.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(Future<void> Function() task) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await task();
+    } on DavFailure catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => error =
+            'Connection or calendar format error. Check the server and try again.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> login() => run(() async {
+        final c = CalDavClient(
+            Uri.parse(server.text.trim()), user.text.trim(), password.text,
+            gateway: kIsWeb);
+        try {
+          final calendars = await c.discover();
+          if (!mounted) {
+            c.close();
+            return;
+          }
+          setState(() {
+            client = c;
+            collections = calendars;
+            selected = calendars.firstOrNull;
+            events = [];
+            password.clear();
+          });
+          if (selected != null) await reload();
+        } catch (e) {
+          if (client != c) c.close();
+          rethrow;
+        }
+      });
+  Future<void> reload() async {
+    if (client == null || selected == null) return;
+    final list = await client!.events(selected!);
+    list.sort((a, b) =>
+        (a.start ?? DateTime(9999)).compareTo(b.start ?? DateTime(9999)));
+    if (mounted) setState(() => events = list);
+  }
+
+  bool occurs(CalendarEvent e, DateTime date) {
+    final s = e.start;
+    if (s == null) return false;
+    final stop = e.end ?? s.add(const Duration(minutes: 1));
+    final next = DateTime(date.year, date.month, date.day + 1);
+    return s.isBefore(next) && stop.isAfter(date);
+  }
+
+  void logout() {
+    client?.close();
+    setState(() {
+      client = null;
+      collections = [];
+      events = [];
+      selected = null;
+      error = null;
+      password.clear();
+    });
+  }
+
+  Future<void> edit([CalendarEvent? e]) async {
+    if (selected == null || busy) return;
+    if (e != null && !e.editable) {
+      await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: Text(e.title),
+                  content: SingleChildScrollView(
+                      child: Text(
+                          'Read-only advanced event\n${e.field('DTSTART') ?? 'Unknown date'}\n${e.location}\n${e.description}')),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Close'))
+                  ]));
+      return;
+    }
+    final draft = await showDialog<EventDraft>(
+        context: context, builder: (_) => EventEditor(day: day, event: e));
+    if (draft == null || !mounted) return;
+    await run(() async {
+      await client!.save(selected!,
+          title: draft.title,
+          start: draft.start,
+          end: draft.end,
+          allDay: draft.allDay,
+          location: draft.location,
+          description: draft.description,
+          existing: e);
+      await reload();
+    });
+  }
+
+  Future<void> delete(CalendarEvent e) async {
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: const Text('Delete event?'),
+                content: Text('This removes ${e.title} from the server.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Delete'))
+                ]));
+    if (yes == true) {
+      await run(() async {
+        await client!.remove(e);
+        await reload();
+      });
+    }
+  }
+
+  Widget loginView() => Center(
+      child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Card(
+                  child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Icon(Icons.calendar_month_outlined,
+                                size: 56,
+                                color: Theme.of(context).colorScheme.primary),
+                            const SizedBox(height: 16),
+                            Text('Your time. Your cloud.',
+                                style:
+                                    Theme.of(context).textTheme.headlineMedium),
+                            const SizedBox(height: 8),
+                            const Text(
+                                'Sign in with your existing Radicale account. Your calendars stay on your server.'),
+                            const SizedBox(height: 24),
+                            if (!kIsWeb)
+                              TextField(
+                                  controller: server,
+                                  keyboardType: TextInputType.url,
+                                  decoration: const InputDecoration(
+                                      labelText: 'CalDAV server URL')),
+                            const SizedBox(height: 12),
+                            TextField(
+                                controller: user,
+                                autocorrect: false,
+                                decoration: const InputDecoration(
+                                    labelText: 'Username')),
+                            const SizedBox(height: 12),
+                            TextField(
+                                controller: password,
+                                obscureText: true,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                onSubmitted: (_) => login(),
+                                decoration: const InputDecoration(
+                                    labelText: 'Password')),
+                            const SizedBox(height: 20),
+                            if (error != null)
+                              Text(error!,
+                                  style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.error)),
+                            FilledButton(
+                                onPressed: busy ? null : login,
+                                child: Text(busy ? 'Connecting…' : 'Sign in')),
+                            const SizedBox(height: 12),
+                            const Text(
+                                'Credentials are kept in memory for this session only.',
+                                textAlign: TextAlign.center)
+                          ]))))));
+  Widget calendarGrid() {
+    final theme = Theme.of(context);
+    final start = month.subtract(Duration(days: month.weekday % 7));
+    final labels = MaterialLocalizations.of(context).narrowWeekdays;
+    return Card(
+        child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                IconButton(
+                    tooltip: 'Previous month',
+                    onPressed: () =>
+                        setState(() => day = DateTime(day.year, day.month - 1)),
+                    icon: const Icon(Icons.chevron_left)),
+                Expanded(
+                    child: Text(
+                        MaterialLocalizations.of(context)
+                            .formatMonthYear(month),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleLarge)),
+                IconButton(
+                    tooltip: 'Next month',
+                    onPressed: () =>
+                        setState(() => day = DateTime(day.year, day.month + 1)),
+                    icon: const Icon(Icons.chevron_right)),
+              ]),
+              Row(
+                  children: labels
+                      .map((x) => Expanded(child: Center(child: Text(x))))
+                      .toList()),
+              for (var row = 0; row < 6; row++)
+                Row(children: [
+                  for (var col = 0; col < 7; col++)
+                    Expanded(child: Builder(builder: (context) {
+                      final date = DateTime(
+                          start.year, start.month, start.day + row * 7 + col);
+                      final active = DateUtils.isSameDay(date, day),
+                          today = DateUtils.isSameDay(date, DateTime.now());
+                      final count = events.where((e) => occurs(e, date)).length;
+                      return Semantics(
+                          button: true,
+                          selected: active,
+                          label:
+                              '${MaterialLocalizations.of(context).formatFullDate(date)}, $count events',
+                          child: InkWell(
+                              borderRadius: BorderRadius.circular(18),
+                              onTap: () => setState(() => day = date),
+                              child: Container(
+                                  height: 52,
+                                  margin: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                      color: active
+                                          ? theme.colorScheme.primaryContainer
+                                          : null,
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: today
+                                          ? Border.all(
+                                              color: theme.colorScheme.primary)
+                                          : null),
+                                  child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(date.day.toString(),
+                                            style: TextStyle(
+                                                fontWeight: active
+                                                    ? FontWeight.bold
+                                                    : null,
+                                                color: date.month == month.month
+                                                    ? null
+                                                    : theme.colorScheme
+                                                        .onSurfaceVariant)),
+                                        if (count > 0)
+                                          Icon(Icons.circle,
+                                              size: 6,
+                                              color: theme.colorScheme.primary)
+                                        else
+                                          const SizedBox(height: 6)
+                                      ]))));
+                    }))
+                ])
+            ])));
+  }
+
+  Widget eventList() {
+    final l = agenda ? events : events.where((e) => occurs(e, day)).toList();
+    final advanced = events.where((e) => e.start == null).length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+              agenda
+                  ? 'All events'
+                  : MaterialLocalizations.of(context).formatFullDate(day),
+              style: Theme.of(context).textTheme.titleLarge)),
+      if (!agenda && advanced > 0)
+        Text('$advanced event(s) use unsupported date formats; see Agenda.'),
+      if (l.isEmpty)
+        const Card(
+            child: Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('No events to display.'))),
+      for (final e in l)
+        Card(
+            child: ListTile(
+                leading: Icon(
+                    e.allDay ? Icons.event_outlined : Icons.schedule_outlined),
+                title: Text(e.title),
+                subtitle: Text((e.start == null
+                        ? 'Advanced date: ${e.field('DTSTART') ?? 'Unknown'}'
+                        : MaterialLocalizations.of(context)
+                                .formatShortDate(e.start!) +
+                            (e.allDay
+                                ? ' · All day'
+                                : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(e.start!))}')) +
+                    (e.editable ? '' : ' · Read only') +
+                    (e.location.isEmpty ? '' : '\n${e.location}')),
+                onTap: busy ? null : () => edit(e),
+                trailing: e.editable
+                    ? IconButton(
+                        tooltip: 'Delete event',
+                        onPressed: busy ? null : () => delete(e),
+                        icon: const Icon(Icons.delete_outline))
+                    : const Icon(Icons.lock_outline))),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(
+          title: const Text('GoreeCloud Calendar'),
+          actions: client == null
+              ? []
+              : [
+                  IconButton(
+                      tooltip: 'Today',
+                      onPressed: () => setState(
+                          () => day = DateUtils.dateOnly(DateTime.now())),
+                      icon: const Icon(Icons.today)),
+                  IconButton(
+                      tooltip: 'Refresh',
+                      onPressed: busy ? null : () => run(reload),
+                      icon: const Icon(Icons.refresh)),
+                  IconButton(
+                      tooltip: 'Sign out',
+                      onPressed: busy ? null : logout,
+                      icon: const Icon(Icons.logout))
+                ]),
+      floatingActionButton: client != null && selected != null
+          ? FloatingActionButton.extended(
+              onPressed: busy ? null : () => edit(),
+              icon: const Icon(Icons.add),
+              label: const Text('New event'))
+          : null,
+      body: client == null
+          ? loginView()
+          : SafeArea(
+              child: Column(children: [
+              if (busy) const LinearProgressIndicator(),
+              if (error != null)
+                Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(error!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error))),
+              Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (collections.isEmpty)
+                          const Text(
+                              'No event calendars found. Create one in Radicale first.'),
+                        if (collections.isNotEmpty)
+                          DropdownButton<CalendarCollection>(
+                              value: selected,
+                              items: collections
+                                  .map((c) => DropdownMenuItem(
+                                      value: c, child: Text(c.name)))
+                                  .toList(),
+                              onChanged: busy
+                                  ? null
+                                  : (c) {
+                                      setState(() {
+                                        selected = c;
+                                        events = [];
+                                      });
+                                      run(reload);
+                                    }),
+                        SegmentedButton<bool>(
+                            segments: const [
+                              ButtonSegment(
+                                  value: false,
+                                  label: Text('Month'),
+                                  icon: Icon(Icons.calendar_view_month)),
+                              ButtonSegment(
+                                  value: true,
+                                  label: Text('Agenda'),
+                                  icon: Icon(Icons.view_agenda_outlined))
+                            ],
+                            selected: {
+                              agenda
+                            },
+                            onSelectionChanged: (v) =>
+                                setState(() => agenda = v.first))
+                      ])),
+              Expanded(
+                  child: LayoutBuilder(
+                      builder: (context, c) => SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 100),
+                          child: !agenda && c.maxWidth >= 800
+                              ? Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                      Expanded(flex: 5, child: calendarGrid()),
+                                      const SizedBox(width: 16),
+                                      Expanded(flex: 4, child: eventList())
+                                    ])
+                              : Column(children: [
+                                  if (!agenda) calendarGrid(),
+                                  eventList()
+                                ]))))
+            ])));
+}
+
+class EventDraft {
+  final String title, description, location;
+  final DateTime start, end;
+  final bool allDay;
+  EventDraft(this.title, this.description, this.location, this.start, this.end,
+      this.allDay);
+}
+
+class EventEditor extends StatefulWidget {
+  final DateTime day;
+  final CalendarEvent? event;
+  const EventEditor({super.key, required this.day, this.event});
+  @override
+  State<EventEditor> createState() => _EventEditorState();
+}
+
+class _EventEditorState extends State<EventEditor> {
+  late DateTime start, end;
+  late bool allDay;
+  late TextEditingController title, description, location;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.event;
+    start = e?.start ??
+        DateTime(widget.day.year, widget.day.month, widget.day.day, 9);
+    end = e?.end ?? start.add(const Duration(hours: 1));
+    allDay = e?.allDay ?? false;
+    title = TextEditingController(text: e?.title);
+    description = TextEditingController(text: e?.description);
+    location = TextEditingController(text: e?.location);
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    description.dispose();
+    location.dispose();
+    super.dispose();
+  }
+
+  Future<void> pick(bool isStart) async {
+    final old = isStart ? start : end;
+    final d = await showDatePicker(
+        context: context,
+        initialDate: old,
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2200));
+    if (d == null || !mounted) return;
+    final t = allDay
+        ? const TimeOfDay(hour: 0, minute: 0)
+        : await showTimePicker(
+            context: context, initialTime: TimeOfDay.fromDateTime(old));
+    if (t == null || !mounted) return;
+    final n = DateTime(d.year, d.month, d.day, t.hour, t.minute);
+    setState(() {
+      if (isStart) {
+        start = n;
+        if (!end.isAfter(start)) {
+          end = start.add(Duration(hours: allDay ? 24 : 1));
+        }
+      } else {
+        end = n;
+      }
+    });
+  }
+
+  String format(DateTime dt) =>
+      MaterialLocalizations.of(context).formatShortDate(dt) +
+      (allDay
+          ? ''
+          : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(dt))}');
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+          title: Text(widget.event == null ? 'New event' : 'Edit event'),
+          content: SingleChildScrollView(
+              child: SizedBox(
+                  width: 440,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextField(
+                        controller: title,
+                        autofocus: true,
+                        decoration: const InputDecoration(labelText: 'Title')),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                        title: const Text('All day'),
+                        value: allDay,
+                        onChanged: (v) => setState(() {
+                              allDay = v;
+                              if (v) {
+                                start = DateUtils.dateOnly(start);
+                                end = DateTime(
+                                    start.year, start.month, start.day + 1);
+                              }
+                            })),
+                    ListTile(
+                        title: const Text('Starts'),
+                        subtitle: Text(format(start)),
+                        onTap: () => pick(true),
+                        trailing: const Icon(Icons.edit_calendar)),
+                    ListTile(
+                        title: Text(allDay ? 'Ends (exclusive date)' : 'Ends'),
+                        subtitle: Text(format(end)),
+                        onTap: () => pick(false),
+                        trailing: const Icon(Icons.edit_calendar)),
+                    TextField(
+                        controller: location,
+                        decoration:
+                            const InputDecoration(labelText: 'Location')),
+                    const SizedBox(height: 12),
+                    TextField(
+                        controller: description,
+                        maxLines: 3,
+                        decoration: const InputDecoration(labelText: 'Notes')),
+                    if (error != null)
+                      Text(error!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error))
+                  ]))),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () {
+                  if (title.text.trim().isEmpty || !end.isAfter(start)) {
+                    setState(
+                        () => error = 'Enter a title and a valid end date.');
+                    return;
+                  }
+                  Navigator.pop(
+                      context,
+                      EventDraft(title.text.trim(), description.text,
+                          location.text, start, end, allDay));
+                },
+                child: const Text('Save'))
+          ]);
+}

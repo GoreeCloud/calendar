@@ -1,0 +1,18 @@
+services:
+  calendar:
+    build: .
+    environment:
+      CALDAV_UPSTREAM: ${CALDAV_UPSTREAM:-https://radicale.goreecloud.com/}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://calendar.goreecloud.com}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8096:8080"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
