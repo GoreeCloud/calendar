@@ -1,5 +1,7 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {ownsResource,ownerOf,loadVisible} from '../src/calendar-overlay.js';
+import test from 'node:test';import assert from 'node:assert/strict';import {ownsResource,ownerOf,loadVisible,calendarTone} from '../src/calendar-overlay.js';
 const a={uri:'https://example.test/u/family/',name:'Family'},b={uri:'https://example.test/u/work/',name:'Work'},event=c=>({uri:c.uri+'same.ics'});
 test('exact owner and scope',()=>{assert.equal(ownerOf([a,b],event(b)),b);for(const path of ['https://example.test/u/family-extra/x.ics','https://example.test/u/family/sub/x.ics','https://else.test/u/family/x.ics','https://example.test/u/family/x.ics?q=1','https://example.test/u/family/sub%2Fx.ics'])assert.equal(ownsResource(a.uri,path),false);});
 test('visible only, retain equal filenames in distinct collections',async()=>{const reads=[],load=async c=>{reads.push(c.uri);return [event(c)];};assert.equal((await loadVisible([a,b],[a.uri,b.uri],load)).length,2);reads.length=0;assert.deepEqual(await loadVisible([a,b],[b.uri],load),[event(b)]);assert.deepEqual(reads,[b.uri]);});
 test('reject wrong collection, duplicate or failed reads',async()=>{await assert.rejects(loadVisible([a,b],[a.uri],async()=>[event(b)]));await assert.rejects(loadVisible([a,b],[a.uri],async()=>[event(a),event(a)]));await assert.rejects(loadVisible([a,b],[a.uri,b.uri],async c=>{if(c===b)throw Error('Fixture failure');return [event(c)];}));});
+
+test('palette overrides follow exact owner and validate range',()=>{assert.equal(calendarTone([a,b],event(b)),1);assert.equal(calendarTone([b,a],event(b),new Map([[b.uri,3]])),3);assert.equal(calendarTone([a,b],event(b),new Map([[a.uri,3],[b.uri,9]])),1);});

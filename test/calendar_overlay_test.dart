@@ -8,6 +8,15 @@ final a = CalendarCollection(
 CalendarEvent event(CalendarCollection c) =>
     CalendarEvent(c.uri.resolve('same.ics'), '"v1"', '');
 void main() {
+  test(
+      'collection palette override uses exact owner, rejects invalid values and resets to automatic',
+      () {
+    expect(calendarTone([a, b], event(b)), 1);
+    expect(calendarTone([a, b], event(b), {b.uri: 3}), 3);
+    expect(calendarTone([b, a], event(b), {b.uri: 3}), 3);
+    expect(calendarTone([a, b], event(b), {a.uri: 3, b.uri: 9}), 1);
+  });
+
   test('owner is exact collection, never sibling or nested path', () {
     expect(ownerOf([a, b], event(b)), b);
     for (final path in [

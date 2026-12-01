@@ -61,6 +61,65 @@ void main() {
     expect(requests[2].headers['if-match'], '"old"');
     c.close();
   });
+  test(
+      'import requires discovery, preserves original resource and refuses duplicate UID',
+      () async {
+    final requests = <http.Request>[];
+    const prefix =
+        '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">';
+    const suffix = '</d:multistatus>';
+    String row(String href, String prop) =>
+        '<d:response><d:href>$href</d:href><d:propstat><d:prop>$prop</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+    final raw = CalendarEvent.build(
+        uid: 'fixture-import',
+        title: 'Fixture',
+        start: DateTime.utc(2026, 12, 1, 9),
+        end: DateTime.utc(2026, 12, 1, 10),
+        allDay: false);
+    final event = CalendarEvent(base.resolve('import.ics'), '"import"', raw);
+    var imported = false;
+    final c = CalDavClient(base, 'u', 'p', gateway: true,
+        client: MockClient((r) async {
+      requests.add(r);
+      if (r.method == 'PROPFIND') {
+        if (r.url == base) {
+          return http.Response(
+              '$prefix${row("/", "<c:calendar-home-set><d:href>/u/</d:href></c:calendar-home-set>")}$suffix',
+              207);
+        }
+        return http.Response(
+            '$prefix${row("/u/cal/", "<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Test</d:displayname>")}$suffix',
+            207);
+      }
+      if (r.method == 'REPORT') {
+        final data = XmlText(raw).toXmlString();
+        return http.Response(
+            imported
+                ? '$prefix${row("/u/cal/existing.ics", "<d:getetag>old</d:getetag><c:calendar-data>$data</c:calendar-data>")}$suffix'
+                : '$prefix$suffix',
+            207);
+      }
+      if (r.method == 'PUT') {
+        imported = true;
+        return http.Response('', 201);
+      }
+      return http.Response('', 400);
+    }));
+    final unknown = CalendarCollection(base.resolve('u/cal/'), 'Test');
+    await expectLater(
+        c.importSimple(unknown, event), throwsA(isA<DavFailure>()));
+    expect(requests, isEmpty);
+    final collection = (await c.discover()).single;
+    await c.importSimple(collection, event);
+    final put = requests.where((r) => r.method == 'PUT').single;
+    expect(put.url.path, matches(RegExp(r'^/dav/u/cal/[a-f0-9]{32}\.ics$')));
+    expect(put.headers['if-none-match'], '*');
+    expect(put.body, raw);
+    await expectLater(
+        c.importSimple(collection, event), throwsA(isA<DavFailure>()));
+    expect(requests.where((r) => r.method == 'PUT').length, 1);
+    c.close();
+  });
   test('conflict is not success', () async {
     final c = CalDavClient(base, 'u', 'p',
         client: MockClient((r) async => http.Response('', 412)));

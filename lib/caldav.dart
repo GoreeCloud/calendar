@@ -440,6 +440,28 @@ class CalDavClient {
     return out;
   }
 
+  Future<void> importSimple(CalendarCollection c, CalendarEvent event) async {
+    if (!_knownCalendars.contains(c.uri) || !event.editable) {
+      throw DavFailure('Calendar import destination or event is invalid.');
+    }
+    final uid = CalendarEvent.unescape(event.field('UID')!);
+    final existing = await events(c);
+    if (existing
+        .any((e) => CalendarEvent.unescape(e.field('UID') ?? '') == uid)) {
+      throw DavFailure(
+          'Calendar already contains this event UID. Nothing imported.');
+    }
+    final id = List.generate(
+            16,
+            (_) =>
+                Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'))
+        .join();
+    await request('PUT', c.uri.resolve('$id.ics'), body: event.raw, headers: {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'If-None-Match': '*'
+    });
+  }
+
   Future<void> save(CalendarCollection c,
       {required String title,
       required DateTime start,
