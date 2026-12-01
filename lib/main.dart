@@ -627,7 +627,10 @@ class _CalendarHomeState extends State<CalendarHome>
                     child: Text(error!,
                         style: TextStyle(
                             color: Theme.of(context).colorScheme.error))),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: ForegroundReminders(events: events, onEvent: showEvent)),
+              Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child:
+                      ForegroundReminders(events: events, onEvent: showEvent)),
               if (settingsOpen)
                 Expanded(
                     child: SingleChildScrollView(
