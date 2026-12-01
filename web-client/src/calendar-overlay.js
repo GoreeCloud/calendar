@@ -16,4 +16,11 @@ export async function loadVisible(calendars,visible,load){
  }}
  return out.sort((a,b)=>(a.start??new Date(8640000000000000))-(b.start??new Date(8640000000000000)));
 }
-export function calendarTone(calendars,event){return Math.max(0,calendars.indexOf(ownerOf(calendars,event)))%4;}
+export const calendarToneNames=['Lagoon','Green','Amber','Neutral'];
+export function collectionTone(calendars,c,overrides=new Map()){
+ const tone=overrides.get(c.uri);
+ return Number.isInteger(tone)&&tone>=0&&tone<calendarToneNames.length?tone:Math.max(0,calendars.indexOf(c))%calendarToneNames.length;
+}
+export function calendarTone(calendars,event,overrides=new Map()){
+ const c=ownerOf(calendars,event);return c?collectionTone(calendars,c,overrides):0;
+}
