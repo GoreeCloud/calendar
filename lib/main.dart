@@ -1340,6 +1340,7 @@ class _EventEditorState extends State<EventEditor> {
                                                     .textTheme
                                                     .titleMedium),
                                             DropdownButtonFormField<String>(
+                                                isExpanded: true,
                                                 decoration:
                                                     const InputDecoration(
                                                         labelText: 'Repeat'),
@@ -1362,9 +1363,11 @@ class _EventEditorState extends State<EventEditor> {
                                                         : v)),
                                             if (repeat != null) ...[
                                               DropdownButtonFormField<int>(
-                                                  decoration: const InputDecoration(
-                                                      labelText:
-                                                          'Repeat every (days or weeks)'),
+                                                  isExpanded: true,
+                                                  decoration:
+                                                      const InputDecoration(
+                                                          labelText:
+                                                              'Repeat interval'),
                                                   value: interval,
                                                   items: [
                                                     for (var i = 1;
@@ -1386,7 +1389,7 @@ class _EventEditorState extends State<EventEditor> {
                                                       TextInputType.number,
                                                   decoration: const InputDecoration(
                                                       labelText:
-                                                          'Total occurrences (2–365)',
+                                                          'Occurrences (2–365)',
                                                       helperText:
                                                           'Includes first event')),
                                               Text(allDay
@@ -1395,6 +1398,7 @@ class _EventEditorState extends State<EventEditor> {
                                             ],
                                             if (!allDay)
                                               DropdownButtonFormField<int>(
+                                                  isExpanded: true,
                                                   decoration:
                                                       const InputDecoration(
                                                           labelText:
