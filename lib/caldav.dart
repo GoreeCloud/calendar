@@ -71,10 +71,23 @@ class CalendarEvent {
         .firstMatch(s);
     if (m == null) return null;
     int part(int i) => int.parse(m[i] ?? '0');
-    return m[4] == null
-        ? DateTime(part(1), part(2), part(3))
-        : DateTime.utc(part(1), part(2), part(3), part(4), part(5), part(6))
-            .toLocal();
+    if (part(1) < 1 ||
+        part(2) < 1 ||
+        part(2) > 12 ||
+        part(3) < 1 ||
+        part(4) > 23 ||
+        part(5) > 59 ||
+        part(6) > 59) {
+      return null;
+    }
+    final check =
+        DateTime.utc(part(1), part(2), part(3), part(4), part(5), part(6));
+    if (check.year != part(1) ||
+        check.month != part(2) ||
+        check.day != part(3)) {
+      return null;
+    }
+    return m[4] == null ? DateTime(part(1), part(2), part(3)) : check.toLocal();
   }
 
   DateTime? get start => date(field('DTSTART'));
@@ -91,7 +104,28 @@ class CalendarEvent {
       'SEQUENCE'
     };
     final l = lines.where((x) => x.isNotEmpty).toList();
-    final outside = l.where((x) => !eventLines.contains(x));
+    final firstEvent = l.indexOf('BEGIN:VEVENT'),
+        lastEvent = l.indexOf('END:VEVENT');
+    if (firstEvent < 0 || lastEvent <= firstEvent) return false;
+    final outside = [...l.take(firstEvent), ...l.skip(lastEvent + 1)];
+    final fields = eventLines
+        .map((line) => line.split(':').first.split(';').first)
+        .toList();
+    final endAllDay = RegExp(r'^\d{8}$').hasMatch(field('DTEND') ?? '');
+    if (fields.toSet().length != fields.length ||
+        allDay != endAllDay ||
+        end == null ||
+        start == null ||
+        !end!.isAfter(start!)) {
+      return false;
+    }
+    if (etag == null ||
+        etag!.startsWith('W/') ||
+        !etag!.startsWith('"') ||
+        !etag!.endsWith('"')) {
+      return false;
+    }
+
     return etag != null &&
         start != null &&
         end != null &&

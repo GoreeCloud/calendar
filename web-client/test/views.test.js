@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {viewEvents,weekStart,stepDate} from '../src/views.js';
+const d=(y,m,n,h=0)=>new Date(y,m-1,n,h);
+test('week includes cross midnight and starts on Sunday',()=>{const day=d(2026,12,1),e={start:d(2026,11,28,23),end:d(2026,11,29,1)};assert.deepEqual(weekStart(day),d(2026,11,29));assert.deepEqual(viewEvents([e],'Week',day,''),[e]);assert.deepEqual(viewEvents([e],'Day',day,''),[]);});
+test('search crosses fields and range; schedule filters ended',()=>{const a={title:'Family dinner',location:'Home',start:d(2026,11,1),end:d(2026,11,2)},b={title:'Lunch',start:d(2026,12,2),end:d(2026,12,3)},now=d(2026,12,1);assert.deepEqual(viewEvents([a,b],'Day',now,' FAMILY home '),[a]);assert.deepEqual(viewEvents([a,b],'Schedule',now,'',now),[b]);});
+test('civil date navigation crosses year',()=>{assert.deepEqual(stepDate(d(2026,12,31),'Day',1),d(2027,1,1));assert.deepEqual(stepDate(d(2026,12,31),'Week',1),d(2027,1,7));assert.deepEqual(stepDate(d(2026,12,31),'Year',1),d(2027,1,1));});

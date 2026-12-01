@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
+import 'calendar_views.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -32,7 +33,13 @@ class _CalendarHomeState extends State<CalendarHome> {
   List<CalendarCollection> collections = [];
   List<CalendarEvent> events = [];
   CalendarCollection? selected;
-  bool busy = false, agenda = false;
+  bool busy = false;
+  CalendarView view = CalendarView.month;
+  final search = TextEditingController();
+  String query = "";
+  bool get showPicker =>
+      query.trim().isEmpty &&
+      ![CalendarView.agenda, CalendarView.schedule].contains(view);
   String? error;
   DateTime day = DateUtils.dateOnly(DateTime.now());
   DateTime get month => DateTime(day.year, day.month);
@@ -42,6 +49,7 @@ class _CalendarHomeState extends State<CalendarHome> {
     server.dispose();
     user.dispose();
     password.dispose();
+    search.dispose();
     super.dispose();
   }
 
@@ -113,6 +121,8 @@ class _CalendarHomeState extends State<CalendarHome> {
       selected = null;
       error = null;
       password.clear();
+      search.clear();
+      query = "";
     });
   }
 
@@ -230,7 +240,7 @@ class _CalendarHomeState extends State<CalendarHome> {
                           ]))))));
   Widget calendarGrid() {
     final theme = Theme.of(context);
-    final start = month.subtract(Duration(days: month.weekday % 7));
+    final start = weekStart(month);
     final labels = MaterialLocalizations.of(context).narrowWeekdays;
     return Card(
         child: Padding(
@@ -312,19 +322,120 @@ class _CalendarHomeState extends State<CalendarHome> {
             ])));
   }
 
+  Widget datePicker() {
+    if (view == CalendarView.month) return calendarGrid();
+    final material = MaterialLocalizations.of(context);
+    final first = weekStart(day);
+    final heading = switch (view) {
+      CalendarView.year => day.year.toString(),
+      CalendarView.week =>
+        '${material.formatShortDate(first)} – ${material.formatShortDate(addDays(first, 6))}',
+      _ => material.formatFullDate(day),
+    };
+    return Card(
+        child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(children: [
+              Row(children: [
+                IconButton(
+                    tooltip: 'Previous ${view.name}',
+                    onPressed: () =>
+                        setState(() => day = stepDate(day, view, -1)),
+                    icon: const Icon(Icons.chevron_left)),
+                Expanded(
+                    child: Text(heading,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge)),
+                IconButton(
+                    tooltip: 'Next ${view.name}',
+                    onPressed: () =>
+                        setState(() => day = stepDate(day, view, 1)),
+                    icon: const Icon(Icons.chevron_right)),
+              ]),
+              if (view == CalendarView.day)
+                Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: OutlinedButton.icon(
+                        icon: const Icon(Icons.event),
+                        label: const Text('Choose date'),
+                        onPressed: () async {
+                          final selected = await showDatePicker(
+                              context: context,
+                              initialDate: day,
+                              firstDate: DateTime(1900),
+                              lastDate: DateTime(2200));
+                          if (mounted && selected != null) {
+                            setState(() => day = selected);
+                          }
+                        })),
+              if (view == CalendarView.week)
+                for (var i = 0; i < 7; i++)
+                  Builder(builder: (context) {
+                    final d = addDays(first, i);
+                    final count = events.where((e) => occurs(e, d)).length;
+                    return ListTile(
+                        title: Text(material.formatFullDate(d)),
+                        subtitle: Text('$count event(s)'),
+                        selected: DateUtils.isSameDay(d, day),
+                        onTap: () => setState(() {
+                              day = d;
+                              view = CalendarView.day;
+                            }),
+                        trailing: const Icon(Icons.chevron_right));
+                  }),
+              if (view == CalendarView.year)
+                for (var row = 0; row < 4; row++)
+                  Row(children: [
+                    for (var col = 0; col < 3; col++)
+                      Expanded(
+                          child: Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: Builder(builder: (context) {
+                                final d = DateTime(day.year, row * 3 + col + 1);
+                                final count = events
+                                    .where((e) => overlaps(
+                                        e, d, DateTime(d.year, d.month + 1)))
+                                    .length;
+                                return OutlinedButton(
+                                    onPressed: () => setState(() {
+                                          day = d;
+                                          view = CalendarView.month;
+                                        }),
+                                    child: Column(children: [
+                                      Text(material.formatMonthYear(d),
+                                          textAlign: TextAlign.center),
+                                      Text('$count')
+                                    ]));
+                              })))
+                  ])
+            ])));
+  }
+
   Widget eventList() {
-    final l = agenda ? events : events.where((e) => occurs(e, day)).toList();
+    final l = viewEvents(events, view, day, query);
     final advanced = events.where((e) => e.start == null).length;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Text(
-              agenda
-                  ? 'All events'
-                  : MaterialLocalizations.of(context).formatFullDate(day),
+              query.trim().isNotEmpty
+                  ? 'Search results (${l.length})'
+                  : switch (view) {
+                      CalendarView.agenda => 'All events',
+                      CalendarView.schedule => 'Upcoming events',
+                      CalendarView.week => 'This week',
+                      _ =>
+                        MaterialLocalizations.of(context).formatFullDate(day),
+                    },
               style: Theme.of(context).textTheme.titleLarge)),
-      if (!agenda && advanced > 0)
+      if (view != CalendarView.agenda && advanced > 0)
         Text('$advanced event(s) use unsupported date formats; see Agenda.'),
+      if (events.any((e) =>
+          e.field('RRULE') != null ||
+          e.field('RDATE') != null ||
+          e.field('RECURRENCE-ID') != null))
+        const Text(
+            'Recurring series are read only; future occurrences are not expanded in this preview.'),
       if (l.isEmpty)
         const Card(
             child: Padding(
@@ -419,37 +530,49 @@ class _CalendarHomeState extends State<CalendarHome> {
                                       });
                                       run(reload);
                                     }),
-                        SegmentedButton<bool>(
-                            segments: const [
-                              ButtonSegment(
-                                  value: false,
-                                  label: Text('Month'),
-                                  icon: Icon(Icons.calendar_view_month)),
-                              ButtonSegment(
-                                  value: true,
-                                  label: Text('Agenda'),
-                                  icon: Icon(Icons.view_agenda_outlined))
-                            ],
-                            selected: {
-                              agenda
-                            },
-                            onSelectionChanged: (v) =>
-                                setState(() => agenda = v.first))
+                        DropdownButton<CalendarView>(
+                            value: view,
+                            items: CalendarView.values
+                                .map((v) => DropdownMenuItem(
+                                    value: v,
+                                    child: Text(v.name[0].toUpperCase() +
+                                        v.name.substring(1))))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setState(() => view = v);
+                            }),
+                        SizedBox(
+                            width: 260,
+                            child: TextField(
+                                controller: search,
+                                onChanged: (v) => setState(() => query = v),
+                                decoration: InputDecoration(
+                                    labelText: 'Search events',
+                                    prefixIcon: const Icon(Icons.search),
+                                    suffixIcon: query.isEmpty
+                                        ? null
+                                        : IconButton(
+                                            tooltip: 'Clear search',
+                                            onPressed: () => setState(() {
+                                                  search.clear();
+                                                  query = '';
+                                                }),
+                                            icon: const Icon(Icons.close))))),
                       ])),
               Expanded(
                   child: LayoutBuilder(
                       builder: (context, c) => SingleChildScrollView(
                           padding: const EdgeInsets.fromLTRB(12, 0, 12, 100),
-                          child: !agenda && c.maxWidth >= 800
+                          child: showPicker && c.maxWidth >= 800
                               ? Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                      Expanded(flex: 5, child: calendarGrid()),
+                                      Expanded(flex: 5, child: datePicker()),
                                       const SizedBox(width: 16),
                                       Expanded(flex: 4, child: eventList())
                                     ])
                               : Column(children: [
-                                  if (!agenda) calendarGrid(),
+                                  if (showPicker) datePicker(),
                                   eventList()
                                 ]))))
             ])));
