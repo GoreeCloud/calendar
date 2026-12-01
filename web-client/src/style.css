@@ -20,3 +20,5 @@
 .lane-0{grid-row:2}
 .lane-1{grid-row:3}
 .lane-2{grid-row:4}
+
+.calendar-filters{display:flex;gap:8px;overflow-x:auto;padding:8px 0}.calendar-filter{white-space:nowrap}.tone-0{--event-tone:var(--gc-brand)}.tone-1{--event-tone:var(--gc-positive)}.tone-2{--event-tone:var(--gc-warning)}.tone-3{--event-tone:var(--gc-outline)}.calendar-filter span{color:var(--event-tone)}.board-bar.tone-0,.board-bar.tone-1,.board-bar.tone-2,.board-bar.tone-3{background:color-mix(in srgb,var(--event-tone) 16%,var(--gc-surface));border-inline-start:3px solid var(--event-tone);color:var(--gc-text)}
