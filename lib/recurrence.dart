@@ -2,11 +2,14 @@ import 'caldav.dart';
 import 'dart:math';
 
 /// Deliberately bounded, read-only subset of RFC 5545: simple DAILY/WEEKLY,
-/// UTC or DATE, optional INTERVAL and COUNT. Complex series remain unexpanded.
+/// UTC or DATE, optional INTERVAL, COUNT or UNTIL, and matching EXDATE.
+/// Complex series remain unexpanded.
 class Recurrence {
   final int days;
   final int? count;
-  const Recurrence(this.days, this.count);
+  final DateTime? until;
+  final Set<String> excluded;
+  const Recurrence(this.days, this.count, this.until, this.excluded);
   static Recurrence? parse(CalendarEvent e) {
     final rule = e.field('RRULE');
     if (e.allDay != RegExp(r'^\d{8}$').hasMatch(e.field('DTEND') ?? '')) {
@@ -25,7 +28,7 @@ class Recurrence {
         !e.end!.isAfter(e.start!) ||
         e.lines.where((x) => x == 'BEGIN:VEVENT').length != 1 ||
         e.lines.any((x) => RegExp(
-                r'^(EXDATE|EXRULE|RDATE|RECURRENCE-ID|TZID|BEGIN:VTIMEZONE)([:;]|$)',
+                r'^(EXRULE|RDATE|RECURRENCE-ID|TZID|BEGIN:VTIMEZONE)([:;]|$)',
                 caseSensitive: false)
             .hasMatch(x))) {
       return null;
@@ -38,13 +41,41 @@ class Recurrence {
       final pair = item.split('=');
       if (pair.length != 2 ||
           parts.containsKey(pair[0]) ||
-          !['FREQ', 'INTERVAL', 'COUNT'].contains(pair[0])) {
+          !['FREQ', 'INTERVAL', 'COUNT', 'UNTIL'].contains(pair[0])) {
         return null;
       }
       parts[pair[0]] = pair[1];
     }
+    final datePattern =
+        e.allDay ? RegExp(r'^\d{8}$') : RegExp(r'^\d{8}T\d{6}Z$');
+    final untilValue = parts['UNTIL'];
+    final until = CalendarEvent.date(untilValue);
+    if (untilValue != null &&
+        (!datePattern.hasMatch(untilValue) ||
+            until == null ||
+            parts.containsKey('COUNT'))) {
+      return null;
+    }
+    final excluded = <String>{};
+    for (final line in e.lines.where(
+        (l) => RegExp(r'^EXDATE[:;]', caseSensitive: false).hasMatch(l))) {
+      final prefix = e.allDay ? 'EXDATE;VALUE=DATE:' : 'EXDATE:';
+      if (!line.startsWith(prefix)) return null;
+      for (final value in line.substring(prefix.length).split(',')) {
+        if (!datePattern.hasMatch(value) ||
+            CalendarEvent.date(value) == null ||
+            excluded.length >= 4096) {
+          return null;
+        }
+        excluded.add(value);
+      }
+    }
     final freq = parts['FREQ'];
     if (freq != 'DAILY' && freq != 'WEEKLY') return null;
+    if (['INTERVAL', 'COUNT'].any(
+        (k) => parts.containsKey(k) && !RegExp(r'^\d+$').hasMatch(parts[k]!))) {
+      return null;
+    }
     final interval = int.tryParse(parts['INTERVAL'] ?? '1');
     final count =
         parts.containsKey('COUNT') ? int.tryParse(parts['COUNT']!) : null;
@@ -62,7 +93,8 @@ class Recurrence {
             x != 'DTEND;VALUE=DATE:${e.field('DTEND')!}')) {
       return null;
     }
-    return Recurrence(interval * (freq == 'WEEKLY' ? 7 : 1), count);
+    return Recurrence(
+        interval * (freq == 'WEEKLY' ? 7 : 1), count, until, excluded);
   }
 }
 
@@ -90,7 +122,12 @@ List<CalendarEvent> occurrences(CalendarEvent e, DateTime from, DateTime to) {
   for (var steps = 0; steps < 400; steps++, i++) {
     if (rule.count != null && i >= rule.count!) break;
     final s = shift(start, i), t = shift(end, i);
-    if (!s.isBefore(to)) break;
+    if (!s.isBefore(to) || (rule.until != null && s.isAfter(rule.until!))) {
+      break;
+    }
+    if (rule.excluded.contains(CalendarEvent.stamp(s, allDay: e.allDay))) {
+      continue;
+    }
     if (t.isAfter(from)) {
       out.add(CalendarEvent(e.uri, e.etag, e.raw,
           occurrenceStart: s, occurrenceEnd: t));

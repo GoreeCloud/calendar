@@ -14,6 +14,37 @@ CalendarEvent series(String rule, {bool allDay = false, String extra = ''}) {
 }
 
 void main() {
+  test(
+      'UNTIL inclusive, EXDATE excludes original occurrence without extending COUNT',
+      () {
+    final e = series('FREQ=DAILY;UNTIL=20261203T100000Z',
+        extra: 'EXDATE:20261201T100000Z,20261202T100000Z\r\n');
+    expect(
+        occurrences(e, DateTime.utc(2026, 12, 1), DateTime.utc(2026, 12, 8))
+            .map((x) => x.start!.toUtc().day),
+        [3]);
+    final counted =
+        series('FREQ=DAILY;COUNT=4', extra: 'EXDATE:20261201T100000Z\r\n');
+    expect(
+        occurrences(
+                counted, DateTime.utc(2026, 12, 1), DateTime.utc(2026, 12, 8))
+            .map((x) => x.start!.toUtc().day),
+        [2]);
+    final all = series('FREQ=DAILY;UNTIL=20261203',
+        allDay: true, extra: 'EXDATE;VALUE=DATE:20261202\r\n');
+    expect(
+        occurrences(all, DateTime(2026, 12, 1), DateTime(2026, 12, 8))
+            .map((x) => x.start!.day),
+        [1, 3]);
+    expect(
+        Recurrence.parse(series('FREQ=DAILY;COUNT=4;UNTIL=20261203T100000Z')),
+        isNull);
+    expect(
+        Recurrence.parse(series('FREQ=DAILY;UNTIL=20260230T100000Z')), isNull);
+    expect(Recurrence.parse(series('FREQ=DAILY', extra: 'EXDATE:20261201\r\n')),
+        isNull);
+  });
+
   test('daily COUNT and weekly INTERVAL, UTC time stays fixed', () {
     final e = series('FREQ=DAILY;COUNT=4');
     final out =
@@ -34,8 +65,8 @@ void main() {
         [DateTime(2026, 12, 1), DateTime(2026, 12, 2)]);
     expect(Recurrence.parse(series('FREQ=WEEKLY;BYDAY=MO,WE')), isNull);
     expect(
-        Recurrence.parse(
-            series('FREQ=DAILY', extra: 'EXDATE:20261201T100000Z\r\n')),
+        Recurrence.parse(series('FREQ=DAILY',
+            extra: 'EXDATE;TZID=America/Chicago:20261201T100000\r\n')),
         isNull);
   });
   test(
