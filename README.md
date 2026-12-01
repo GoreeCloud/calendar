@@ -56,3 +56,7 @@ MIT license. Vendor adapter retains its upstream MIT notice.
 - Read-only declared mailto attendees are shown for single-event resources; these are not permissions, invitations or verified members. Advanced resources remain read only.
 - Session Activity shows confirmed operations without event titles or personal identifiers; bounded to 100 and cleared at sign-out. It is not server activity or a shared audit log.
 - Shared invitations, conversations, photo attachments, independent stickers and avatars require separate authorization-aware integration; no new access grants, uploads or production changes.
+
+### Encrypted offline schedule (0.2.1 preview)
+
+Export a read-only schedule from Settings after a successful sync. Select a separate long passphrase, then choose a file destination. Open the file from the sign-in screen without authenticating to Radicale. The portable GCALSNAP v1 format is shared by native and browser clients, with AES-256-GCM and PBKDF2-HMAC-SHA256 (600,000 iterations). Only visible calendar names, titles and supported original event dates are included; recurrence is not expanded, and notes, locations, attendees, resource URLs, identifiers, ETags and credentials are excluded. No automatic cache, plaintext file, background synchronization, password recovery or offline writes. Browser application must already be loaded. Snapshot capture time is shown; old snapshots may be stale. Lock/close discards the in-memory view, not the chosen encrypted file. System picker runtime acceptance remains pending.
