@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:goreecloud_ui_expressive/goreecloud_ui_expressive.dart';
 import 'caldav.dart';
 import 'calendar_views.dart';
+import 'recurrence.dart';
+import 'ics_export.dart';
 
 void main() => runApp(const CalendarApp());
 
@@ -23,7 +26,42 @@ class CalendarHome extends StatefulWidget {
   State<CalendarHome> createState() => _CalendarHomeState();
 }
 
-class _CalendarHomeState extends State<CalendarHome> {
+class _CalendarHomeState extends State<CalendarHome>
+    with WidgetsBindingObserver {
+  Timer? _syncTimer;
+  bool autoSync = false;
+  bool foreground = true;
+  DateTime? lastSync;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    foreground = WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+  }
+
+  void setAutoSync(bool enabled) {
+    _syncTimer?.cancel();
+    setState(() => autoSync = enabled);
+    if (enabled) {
+      _syncTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+        if (mounted &&
+            foreground &&
+            client != null &&
+            selected != null &&
+            !busy &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          run(reload);
+        }
+      });
+    }
+  }
+
   final server = TextEditingController(
       text: kIsWeb
           ? Uri.base.resolve('/dav/').toString()
@@ -45,6 +83,8 @@ class _CalendarHomeState extends State<CalendarHome> {
   DateTime get month => DateTime(day.year, day.month);
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncTimer?.cancel();
     client?.close();
     server.dispose();
     user.dispose();
@@ -101,7 +141,12 @@ class _CalendarHomeState extends State<CalendarHome> {
     final list = await client!.events(selected!);
     list.sort((a, b) =>
         (a.start ?? DateTime(9999)).compareTo(b.start ?? DateTime(9999)));
-    if (mounted) setState(() => events = list);
+    if (mounted) {
+      setState(() {
+        events = list;
+        lastSync = DateTime.now();
+      });
+    }
   }
 
   bool occurs(CalendarEvent e, DateTime date) {
@@ -113,6 +158,7 @@ class _CalendarHomeState extends State<CalendarHome> {
   }
 
   void logout() {
+    _syncTimer?.cancel();
     client?.close();
     setState(() {
       client = null;
@@ -123,6 +169,8 @@ class _CalendarHomeState extends State<CalendarHome> {
       password.clear();
       search.clear();
       query = "";
+      autoSync = false;
+      lastSync = null;
     });
   }
 
@@ -136,6 +184,7 @@ class _CalendarHomeState extends State<CalendarHome> {
           collections = updated;
           selected = target;
           events = [];
+          lastSync = null;
         });
         await reload();
       });
@@ -169,11 +218,36 @@ class _CalendarHomeState extends State<CalendarHome> {
           collections = updated;
           selected = found;
           events = [];
+          lastSync = null;
         });
         await reload();
       } catch (_) {
         throw DavFailure(
             "Calendar change was not fully confirmed. Refresh calendars before another attempt.");
+      }
+    });
+  }
+
+  Future<void> exportEvent(CalendarEvent event) async {
+    final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Export calendar resource?'),
+                content: const Text(
+                    'The ICS file includes the original event, private notes, attendees and any recurring-series information. Save it only somewhere you trust.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Choose destination'))
+                ]));
+    if (accepted != true || !mounted) return;
+    await run(() async {
+      if (await saveCalendarResource(event) && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Calendar resource saved.')));
       }
     });
   }
@@ -187,7 +261,7 @@ class _CalendarHomeState extends State<CalendarHome> {
                   title: Text(e.title),
                   content: SingleChildScrollView(
                       child: Text(
-                          'Read-only advanced event\n${e.field('DTSTART') ?? 'Unknown date'}\n${e.location}\n${e.description}')),
+                          'Read-only advanced event\n${e.start?.toLocal().toString() ?? e.field('DTSTART') ?? 'Unknown date'}\n${e.location}\n${e.description}')),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx),
@@ -328,7 +402,9 @@ class _CalendarHomeState extends State<CalendarHome> {
                           start.year, start.month, start.day + row * 7 + col);
                       final active = DateUtils.isSameDay(date, day),
                           today = DateUtils.isSameDay(date, DateTime.now());
-                      final count = events.where((e) => occurs(e, date)).length;
+                      final count = expandRange(events, date, addDays(date, 1))
+                          .where((e) => occurs(e, date))
+                          .length;
                       return Semantics(
                           button: true,
                           selected: active,
@@ -424,7 +500,9 @@ class _CalendarHomeState extends State<CalendarHome> {
                 for (var i = 0; i < 7; i++)
                   Builder(builder: (context) {
                     final d = addDays(first, i);
-                    final count = events.where((e) => occurs(e, d)).length;
+                    final count = expandRange(events, d, addDays(d, 1))
+                        .where((e) => occurs(e, d))
+                        .length;
                     return ListTile(
                         title: Text(material.formatFullDate(d)),
                         subtitle: Text('$count event(s)'),
@@ -444,7 +522,8 @@ class _CalendarHomeState extends State<CalendarHome> {
                               padding: const EdgeInsets.all(3),
                               child: Builder(builder: (context) {
                                 final d = DateTime(day.year, row * 3 + col + 1);
-                                final count = events
+                                final count = expandRange(events, d,
+                                        DateTime(d.year, d.month + 1))
                                     .where((e) => overlaps(
                                         e, d, DateTime(d.year, d.month + 1)))
                                     .length;
@@ -487,7 +566,7 @@ class _CalendarHomeState extends State<CalendarHome> {
           e.field('RDATE') != null ||
           e.field('RECURRENCE-ID') != null))
         const Text(
-            'Recurring series are read only; future occurrences are not expanded in this preview.'),
+            'Simple daily/weekly series are shown read only; complex rules and timezone exceptions are not expanded. Schedule expands supported series 90 days ahead.'),
       if (l.isEmpty)
         const Card(
             child: Padding(
@@ -509,12 +588,18 @@ class _CalendarHomeState extends State<CalendarHome> {
                     (e.editable ? '' : ' · Read only') +
                     (e.location.isEmpty ? '' : '\n${e.location}')),
                 onTap: busy ? null : () => edit(e),
-                trailing: e.editable
-                    ? IconButton(
-                        tooltip: 'Delete event',
-                        onPressed: busy ? null : () => delete(e),
-                        icon: const Icon(Icons.delete_outline))
-                    : const Icon(Icons.lock_outline))),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                      tooltip: "Export ICS",
+                      onPressed: busy ? null : () => exportEvent(e),
+                      icon: const Icon(Icons.download_outlined)),
+                  e.editable
+                      ? IconButton(
+                          tooltip: 'Delete event',
+                          onPressed: busy ? null : () => delete(e),
+                          icon: const Icon(Icons.delete_outline))
+                      : const Icon(Icons.lock_outline)
+                ]))),
     ]);
   }
 
@@ -550,6 +635,22 @@ class _CalendarHomeState extends State<CalendarHome> {
           : SafeArea(
               child: Column(children: [
               if (busy) const LinearProgressIndicator(),
+              Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Text('Auto-refresh (5 min)'),
+                          Switch(
+                              value: autoSync,
+                              onChanged: busy ? null : setAutoSync)
+                        ]),
+                        Text(lastSync == null
+                            ? 'Not yet synchronized'
+                            : 'Last sync: ${MaterialLocalizations.of(context).formatShortDate(lastSync!)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(lastSync!))}'),
+                      ])),
               if (error != null)
                 Padding(
                     padding: const EdgeInsets.all(8),
@@ -579,6 +680,7 @@ class _CalendarHomeState extends State<CalendarHome> {
                                       setState(() {
                                         selected = c;
                                         events = [];
+                                        lastSync = null;
                                       });
                                       run(reload);
                                     }),
