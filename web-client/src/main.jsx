@@ -7,15 +7,26 @@ import {dayOnly,addDays,weekStart,overlaps,occurs,viewEvents,stepDate} from './v
 const fmtDate=d=>d.toLocaleDateString(undefined,{dateStyle:'full'});
 const fmtTime=d=>d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 function App(){
- const [client,setClient]=useState(null),[calendars,setCalendars]=useState([]),[selected,setSelected]=useState(null),[events,setEvents]=useState([]),[day,setDay]=useState(dayOnly(new Date())),[view,setView]=useState("Month"),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(null);
+ const [client,setClient]=useState(null),[calendars,setCalendars]=useState([]),[selected,setSelected]=useState(null),[events,setEvents]=useState([]),[day,setDay]=useState(dayOnly(new Date())),[view,setView]=useState("Month"),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(null),[managing,setManaging]=useState(null);
  const locked=useRef(false);
  async function run(fn){if(locked.current)return;locked.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error&&/^(Sign-in|Calendar|CalDAV|Unsafe|Advanced|Enter|Unexpected|Invalid)/.test(e.message)?e.message:'Unable to complete the calendar request.');}finally{locked.current=false;setBusy(false);}}
  async function signIn(e){e.preventDefault();const form=e.currentTarget;const data=new FormData(form);await run(async()=>{const c=new CalDav(String(data.get('user')).trim(),String(data.get('password')));try{const cs=await c.discover(),s=cs[0]??null;const es=s?await c.events(s):[];setClient(c);setCalendars(cs);setSelected(s);setEvents(es);form.reset();}catch(error){c.close();throw error;}});}
- function signOut(){client.close();setClient(null);setCalendars([]);setSelected(null);setEvents([]);setEditing(null);setSearch('');setError('');}
+ function signOut(){client.close();setClient(null);setCalendars([]);setSelected(null);setEvents([]);setEditing(null);setManaging(null);setSearch('');setError('');}
  function refresh(){return run(async()=>{if(selected)setEvents(await client.events(selected));});}
  function select(uri){return run(async()=>{const c=calendars.find(c=>c.uri===uri);setEvents([]);setSelected(c);setEvents(await client.events(c));});}
  const month=new Date(day.getFullYear(),day.getMonth(),1),grid=addDays(month,-month.getDay());
  const shown=viewEvents(events,view,day,search),showPicker=!search.trim()&&!['Agenda','Schedule'].includes(view);
+ function refreshCalendars(){return run(async()=>{const updated=await client.discover(),found=updated.find(c=>c.uri===selected?.uri)??updated[0]??null;setCalendars(updated);setSelected(found);setEvents([]);if(found)setEvents(await client.events(found));});}
+ async function manage(name){await run(async()=>{
+  const operation=managing;setManaging(null);
+  try{
+    const target=operation.rename?selected.uri:await client.createCalendar(name);
+    if(operation.rename)await client.renameCalendar(selected,name);
+    const updated=await client.discover(),found=updated.find(c=>c.uri===target&&c.name===name);
+    if(!found)throw Error('Readback mismatch');
+    setCalendars(updated);setSelected(found);setEvents([]);setEvents(await client.events(found));
+  }catch{throw Error('Calendar change was not fully confirmed. Refresh calendars before another attempt.');}
+ });}
  function open(e=null){setEditing({event:e});}
  async function save(draft){await run(async()=>{await client.save(selected,draft,editing.event);setEditing(null);setEvents(await client.events(selected));});}
  async function remove(e){if(!window.confirm('Delete this event from Radicale?'))return;await run(async()=>{await client.remove(e);setEditing(null);setEvents(await client.events(selected));});}
@@ -23,7 +34,7 @@ function App(){
   <header><div className="brand"><span aria-hidden="true" className="mark">▦</span><strong>GoreeCloud Calendar</strong></div>{client&&<nav><button disabled={busy} onClick={()=>setDay(dayOnly(new Date()))}>Today</button><button disabled={busy} onClick={refresh}>Refresh</button><button disabled={busy} onClick={signOut}>Sign out</button></nav>}</header>
   {error&&<p role="alert" className="error">{error}</p>}
   {!client?<section className="login panel"><h1>Your time. Your cloud.</h1><p>Sign in to your existing Radicale account. Your calendar stays on your server.</p><form onSubmit={signIn}><label>Username<input name="user" autoComplete="username" required maxLength="250"/></label><label>Password<input name="password" type="password" autoComplete="current-password" required maxLength="1000"/></label><button className="primary" disabled={busy}>{busy?'Connecting…':'Sign in'}</button></form><small>Credentials are held only in memory during this session.</small></section>:
-  <div className="workspace"><div className="toolbar"><label>Calendar<select value={selected?.uri??''} disabled={busy} onChange={e=>select(e.target.value)}>{!calendars.length&&<option value="">No event calendars</option>}{calendars.map(c=><option key={c.uri} value={c.uri}>{c.name}</option>)}</select></label><label>View<select value={view} onChange={e=>setView(e.target.value)}>{['Day','Week','Month','Year','Agenda','Schedule'].map(v=><option key={v}>{v}</option>)}</select></label><label>Search events<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Title, location, notes"/></label><button className="primary" disabled={!selected||busy} onClick={()=>open()}>＋ New event</button></div>
+  <div className="workspace"><div className="toolbar"><label>Calendar<select value={selected?.uri??''} disabled={busy} onChange={e=>select(e.target.value)}>{!calendars.length&&<option value="">No event calendars</option>}{calendars.map(c=><option key={c.uri} value={c.uri}>{c.name}</option>)}</select></label><button disabled={busy} onClick={refreshCalendars}>Refresh calendars</button><button disabled={busy} onClick={()=>{setError('');setManaging({rename:false});}}>Create calendar</button>{selected&&<button disabled={busy} onClick={()=>{setError('');setManaging({rename:true});}}>Rename calendar</button>}<label>View<select value={view} onChange={e=>setView(e.target.value)}>{['Day','Week','Month','Year','Agenda','Schedule'].map(v=><option key={v}>{v}</option>)}</select></label><label>Search events<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Title, location, notes"/></label><button className="primary" disabled={!selected||busy} onClick={()=>open()}>＋ New event</button></div>
   <div aria-live="polite" className="progress">{busy?'Synchronizing…':''}</div><div className={'layout '+(!showPicker?'agenda':'')}>
   {showPicker&&view==='Month'&&<section className="panel month"><div className="month-head"><button aria-label="Previous month" onClick={()=>setDay(new Date(day.getFullYear(),day.getMonth()-1,1))}>‹</button><h2>{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button aria-label="Next month" onClick={()=>setDay(new Date(day.getFullYear(),day.getMonth()+1,1))}>›</button></div>
   <div className="grid">{Array.from({length:7},(_,i)=><div className="weekday" key={i}>{new Date(2026,10,1+i).toLocaleDateString(undefined,{weekday:'short'})}</div>)}{Array.from({length:42},(_,i)=>{const d=addDays(grid,i),count=events.filter(e=>occurs(e,d)).length;return <button key={dateKey(d)} className={'day '+(d.getMonth()!==month.getMonth()?'muted ':'')+(dateKey(d)===dateKey(new Date())?'today':'')} aria-pressed={dateKey(d)===dateKey(day)} aria-label={fmtDate(d)+', '+count+' events'} onClick={()=>setDay(d)}><span>{d.getDate()}</span>{count>0&&<span className="dot" aria-hidden="true"/>}</button>;})}</div></section>}
@@ -34,8 +45,14 @@ function App(){
     {view==='Year'&&<div className="year-grid">{Array.from({length:12},(_,i)=>{const d=new Date(day.getFullYear(),i,1),stop=new Date(day.getFullYear(),i+1,1);return <button key={i} onClick={()=>{setDay(d);setView('Month');}}><strong>{d.toLocaleDateString(undefined,{month:'short'})}</strong><span>{events.filter(e=>overlaps(e,d,stop)).length} events</span></button>;})}</div>}
   </section>}
   <section className="panel events"><h2>{search.trim()?'Search results ('+shown.length+')':view==='Agenda'?'All events':view==='Schedule'?'Upcoming events':view==='Week'?'This week':fmtDate(day)}</h2>{view!=='Agenda'&&events.some(e=>!e.start)&&<small>Advanced date formats are listed in Agenda.</small>}{events.some(e=>e.recurring)&&<p><small>Recurring series are read only; future occurrences are not expanded in this preview.</small></p>}{!shown.length&&<p>No events to display.</p>}{shown.map(e=><button className="event" key={e.uri} disabled={busy} onClick={()=>open(e)}><strong>{e.title}</strong><span>{e.start?(e.start.toLocaleDateString()+' · '+(e.allDay?'All day':fmtTime(e.start))):(e.rawStart??'Unknown date')}{!e.editable?' · Read only':''}</span>{e.location&&<small>{e.location}</small>}</button>)}</section></div></div>}
+  {managing&&<CalendarNameDialog rename={managing.rename} initial={managing.rename?selected.name:''} busy={busy} error={error} close={()=>setManaging(null)} save={manage}/>}
   {editing&&<Editor key={editing.event?.uri??'new'} event={editing.event} day={day} busy={busy} requestError={error} close={()=>setEditing(null)} save={save} remove={remove}/>}
  </main>;
+}
+function CalendarNameDialog({rename,initial,busy,error,close,save}){
+ const dialog=useRef(null);const [name,setName]=useState(initial);
+ React.useEffect(()=>{dialog.current.showModal();},[]);
+ return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy)close();}}><h2>{rename?'Rename calendar':'Create calendar'}</h2><form onSubmit={e=>{e.preventDefault();if(name.trim())save(name.trim());}}><label>Calendar name<input autoFocus required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy||!name.trim()}>{rename?'Rename':'Create'}</button></div></form></dialog>;
 }
 function Editor({event,day,busy,requestError,close,save,remove}){
  const [allDay,setAllDay]=useState(event?.allDay??false);
