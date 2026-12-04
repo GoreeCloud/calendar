@@ -52,31 +52,30 @@ class EventDetails extends StatelessWidget {
                               const SizedBox(height: 8),
                               if (event.allDay) const Text('All day'),
                               const SizedBox(height: 16),
-                              Card(
-                                  child: Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            dateBlock('Starts', event.start,
-                                                event.field('DTSTART')),
-                                            const Padding(
-                                                padding: EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 14),
-                                                child: Icon(Icons.arrow_forward,
-                                                    size: 18)),
-                                            dateBlock(
-                                                event.allDay
-                                                    ? 'Last day (inclusive)'
-                                                    : 'Ends',
-                                                shownEnd,
-                                                event.field('DTEND')),
-                                          ]))),
-                              const SizedBox(height: 12),
-                              Card(
-                                  child: Column(children: [
+                              const Divider(height: 1),
+                              Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 16),
+                                  child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        dateBlock('Starts', event.start,
+                                            event.field('DTSTART')),
+                                        const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 14),
+                                            child: Icon(Icons.arrow_forward,
+                                                size: 18)),
+                                        dateBlock(
+                                            event.allDay
+                                                ? 'Last day (inclusive)'
+                                                : 'Ends',
+                                            shownEnd,
+                                            event.field('DTEND')),
+                                      ])),
+                              const Divider(height: 1),
+                              Column(children: [
                                 line(Icons.calendar_today, 'Calendar',
                                     calendarName),
                                 if (event.location.isNotEmpty)
@@ -99,7 +98,8 @@ class EventDetails extends StatelessWidget {
                                       title: Text('Read only'),
                                       subtitle: Text(
                                           'Advanced or unversioned resource; original data is preserved.')),
-                              ])),
+                              ]),
+                              const Divider(height: 1),
                               const SizedBox(height: 16),
                               Wrap(spacing: 8, runSpacing: 8, children: [
                                 OutlinedButton.icon(

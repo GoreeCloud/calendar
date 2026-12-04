@@ -65,6 +65,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Synchronization and reminders'), findsOneWidget);
+      expect(find.byType(Card), findsNothing);
+      expect(find.byType(Divider), findsWidgets);
       await tester.scrollUntilVisible(find.text('In-app reminders'), 100);
       expect(find.text('In-app reminders'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
