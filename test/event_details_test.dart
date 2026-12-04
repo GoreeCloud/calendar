@@ -46,6 +46,8 @@ void main() {
             body: EventDetails(event: fixture(), calendarName: 'Family'))));
     expect(tester.takeException(), isNull);
     expect(find.text('Family trip'), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
+    expect(find.byType(Divider), findsWidgets);
     expect(find.text('Family'), findsOneWidget);
     expect(find.text('Last day (inclusive)'), findsOneWidget);
     expect(find.text('Thursday, December 3, 2026'), findsOneWidget);
