@@ -30,7 +30,7 @@ Native clients use the configured HTTPS Radicale endpoint directly. Web uses its
 ## Remaining acceptance
 Combined feature acceptance, hosted CI, physical Android and Linux accessibility testing, signed distribution, recurrence/timezone fidelity, alarms, offline encrypted sync, verified MIPS integration and production deployment. No migration or server replacement.
 
-MIT license. Vendor adapter retains its upstream MIT notice.
+[MIT license](LICENSE). Vendor adapter retains its upstream MIT notice.
 
 - Dedicated Calendar, Agenda, Upcoming and Settings navigation; calendar management and sync controls live in Settings.
 - Event details are read-first; edit, export and delete require explicit actions, with source calendar and inclusive last day for all-day events.
