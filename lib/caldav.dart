@@ -44,13 +44,47 @@ class CalendarEvent {
   }
 
   String? field(String name) {
+    var depth = 0;
     for (final l in eventLines) {
+      if (l.startsWith('BEGIN:')) {
+        depth++;
+        continue;
+      }
+      if (l.startsWith('END:')) {
+        depth--;
+        continue;
+      }
+      if (depth != 0) continue;
       final i = l.indexOf(':');
       if (i > 0 && l.substring(0, i).split(';').first.toUpperCase() == name) {
         return l.substring(i + 1);
       }
     }
     return null;
+  }
+
+  /// Only one simple DISPLAY alarm, relative to event start.
+  int? get reminderMinutes {
+    final body = eventLines;
+    if (lines.where((l) => l == 'BEGIN:VEVENT').length != 1 ||
+        body.where((l) => l == 'BEGIN:VALARM').length != 1 ||
+        body.where((l) => l == 'END:VALARM').length != 1) {
+      return null;
+    }
+    final a = body.indexOf('BEGIN:VALARM'), b = body.indexOf('END:VALARM');
+    if (b <= a) return null;
+    final fields = body.sublist(a + 1, b);
+    if (fields.length != 3 ||
+        fields.where((l) => l == 'ACTION:DISPLAY').length != 1 ||
+        fields.where((l) => l.startsWith('DESCRIPTION:')).length != 1) {
+      return null;
+    }
+    final triggers = fields
+        .where((l) => RegExp(r'^TRIGGER:-PT(5|10|15|30|60)M$').hasMatch(l))
+        .toList();
+    return triggers.length == 1
+        ? int.parse(triggers.single.substring(11, triggers.single.length - 1))
+        : null;
   }
 
   /// Display declared mailto participants only. No invitation or ACL changes.
@@ -214,6 +248,36 @@ class CalendarEvent {
     return result.toString();
   }
 
+  /// Restricted authoring: fixed UTC time or civil all-day dates.
+  /// New series only; existing advanced resources are never rewritten.
+  static void validateNewOptions(
+      String? repeat,
+      int interval,
+      int count,
+      int? alarm,
+      bool allDay,
+      DateTime start,
+      DateTime end,
+      CalendarEvent? existing) {
+    if (existing != null && (repeat != null || alarm != null)) {
+      throw DavFailure(
+          'Repeat and reminder options are available for new events only.');
+    }
+    if (repeat != null &&
+        (!['DAILY', 'WEEKLY'].contains(repeat) ||
+            interval < 1 ||
+            interval > 12 ||
+            count < 2 ||
+            count > 365 ||
+            end.difference(start) > const Duration(days: 31))) {
+      throw DavFailure(
+          'Choose a daily or weekly repeat, interval 1–12 and 2–365 occurrences, lasting no more than 31 days.');
+    }
+    if (alarm != null && (allDay || ![5, 10, 15, 30, 60].contains(alarm))) {
+      throw DavFailure('Choose a supported reminder for a timed event.');
+    }
+  }
+
   static String build(
       {required String uid,
       required String title,
@@ -222,7 +286,13 @@ class CalendarEvent {
       required bool allDay,
       String description = '',
       String location = '',
-      CalendarEvent? existing}) {
+      CalendarEvent? existing,
+      String? repeat,
+      int interval = 1,
+      int count = 2,
+      int? alarm}) {
+    validateNewOptions(
+        repeat, interval, count, alarm, allDay, start, end, existing);
     if (title.trim().isEmpty || !end.isAfter(start)) {
       throw DavFailure('Enter a title and an end after the start.');
     }
@@ -246,6 +316,14 @@ class CalendarEvent {
       'DESCRIPTION:${escape(description)}',
       'LOCATION:${escape(location)}',
       'SEQUENCE:$sequence',
+      if (repeat != null) 'RRULE:FREQ=$repeat;INTERVAL=$interval;COUNT=$count',
+      if (alarm != null) ...[
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'TRIGGER:-PT${alarm}M',
+        'DESCRIPTION:Calendar reminder',
+        'END:VALARM'
+      ],
       'END:VEVENT',
       'END:VCALENDAR'
     ].map(fold).join('\r\n')}\r\n';
@@ -532,7 +610,11 @@ class CalDavClient {
       required bool allDay,
       String description = '',
       String location = '',
-      CalendarEvent? existing}) async {
+      CalendarEvent? existing,
+      String? repeat,
+      int interval = 1,
+      int count = 2,
+      int? alarm}) async {
     final uid = existing?.field('UID') ??
         List.generate(
             16,
@@ -549,7 +631,11 @@ class CalDavClient {
         allDay: allDay,
         description: description,
         location: location,
-        existing: existing);
+        existing: existing,
+        repeat: repeat,
+        interval: interval,
+        count: count,
+        alarm: alarm);
     await request('PUT', uri, body: data, headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
       if (existing == null) 'If-None-Match': '*' else 'If-Match': existing.etag!

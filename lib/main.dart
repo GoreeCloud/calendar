@@ -416,7 +416,11 @@ class _CalendarHomeState extends State<CalendarHome>
           allDay: draft.allDay,
           location: draft.location,
           description: draft.description,
-          existing: duplicate ? null : e);
+          existing: duplicate ? null : e,
+          repeat: draft.repeat,
+          interval: draft.interval,
+          count: draft.count,
+          alarm: draft.alarm);
       recordActivity(duplicate
           ? "Event duplicated"
           : e == null
@@ -1125,8 +1129,12 @@ class EventDraft {
   final String title, description, location;
   final DateTime start, end;
   final bool allDay;
+  final String? repeat;
+  final int interval, count;
+  final int? alarm;
   EventDraft(this.title, this.description, this.location, this.start, this.end,
-      this.allDay);
+      this.allDay,
+      {this.repeat, this.interval = 1, this.count = 2, this.alarm});
 }
 
 class EventEditor extends StatefulWidget {
@@ -1148,7 +1156,11 @@ class _EventEditorState extends State<EventEditor> {
   late DateTime start, end;
   late bool allDay;
   late TextEditingController title, description, location;
-  String? error;
+  String? error, repeat;
+  int interval = 1;
+  int? alarm;
+  final countController = TextEditingController(text: '5');
+  bool get newEvent => widget.event == null || widget.duplicate;
   @override
   void initState() {
     super.initState();
@@ -1164,6 +1176,7 @@ class _EventEditorState extends State<EventEditor> {
 
   @override
   void dispose() {
+    countController.dispose();
     title.dispose();
     description.dispose();
     location.dispose();
@@ -1206,10 +1219,19 @@ class _EventEditorState extends State<EventEditor> {
       setState(() => error = 'Enter a title and a valid end date.');
       return;
     }
+    final n = int.tryParse(countController.text) ?? 0;
+    try {
+      CalendarEvent.validateNewOptions(repeat, interval, n, alarm, allDay,
+          start, end, widget.duplicate ? null : widget.event);
+    } on DavFailure catch (e) {
+      setState(() => error = e.toString());
+      return;
+    }
     Navigator.pop(
         context,
         EventDraft(title.text.trim(), description.text, location.text, start,
-            end, allDay));
+            end, allDay,
+            repeat: repeat, interval: interval, count: n, alarm: alarm));
   }
 
   void decorate(String emoji) {
@@ -1283,6 +1305,7 @@ class _EventEditorState extends State<EventEditor> {
                                   onChanged: (v) => setState(() {
                                         allDay = v;
                                         if (v) {
+                                          alarm = null;
                                           start = DateUtils.dateOnly(start);
                                           end = DateTime(start.year,
                                               start.month, start.day + 1);
@@ -1304,6 +1327,105 @@ class _EventEditorState extends State<EventEditor> {
                                   trailing: const Icon(Icons.chevron_right)),
                             ])),
                             const SizedBox(height: 12),
+                            if (newEvent)
+                              Card(
+                                  child: Padding(
+                                      padding: const EdgeInsets.all(12),
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Text('Repeat and reminder',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleMedium),
+                                            DropdownButtonFormField<String>(
+                                                isExpanded: true,
+                                                decoration:
+                                                    const InputDecoration(
+                                                        labelText: 'Repeat'),
+                                                value: repeat ?? 'NONE',
+                                                items: const [
+                                                  DropdownMenuItem(
+                                                      value: 'NONE',
+                                                      child: Text(
+                                                          'Does not repeat')),
+                                                  DropdownMenuItem(
+                                                      value: 'DAILY',
+                                                      child: Text('Daily')),
+                                                  DropdownMenuItem(
+                                                      value: 'WEEKLY',
+                                                      child: Text('Weekly'))
+                                                ],
+                                                onChanged: (v) => setState(() =>
+                                                    repeat = v == 'NONE'
+                                                        ? null
+                                                        : v)),
+                                            if (repeat != null) ...[
+                                              DropdownButtonFormField<int>(
+                                                  isExpanded: true,
+                                                  decoration:
+                                                      const InputDecoration(
+                                                          labelText:
+                                                              'Repeat interval'),
+                                                  value: interval,
+                                                  items: [
+                                                    for (var i = 1;
+                                                        i <= 12;
+                                                        i++)
+                                                      DropdownMenuItem(
+                                                          value: i,
+                                                          child: Text('$i'))
+                                                  ],
+                                                  onChanged: (v) {
+                                                    if (v != null) {
+                                                      setState(
+                                                          () => interval = v);
+                                                    }
+                                                  }),
+                                              TextField(
+                                                  controller: countController,
+                                                  keyboardType:
+                                                      TextInputType.number,
+                                                  decoration: const InputDecoration(
+                                                      labelText:
+                                                          'Occurrences (2–365)',
+                                                      helperText:
+                                                          'Includes first event')),
+                                              Text(allDay
+                                                  ? 'Repeats on calendar dates.'
+                                                  : 'Repeats at fixed UTC time; local time may change during daylight saving.'),
+                                            ],
+                                            if (!allDay)
+                                              DropdownButtonFormField<int>(
+                                                  isExpanded: true,
+                                                  decoration:
+                                                      const InputDecoration(
+                                                          labelText:
+                                                              'Event reminder'),
+                                                  value: alarm ?? 0,
+                                                  items: [
+                                                    const DropdownMenuItem(
+                                                        value: 0,
+                                                        child: Text('None')),
+                                                    for (final n in [
+                                                      5,
+                                                      10,
+                                                      15,
+                                                      30,
+                                                      60
+                                                    ])
+                                                      DropdownMenuItem(
+                                                          value: n,
+                                                          child: Text(
+                                                              '$n minutes before'))
+                                                  ],
+                                                  onChanged: (v) => setState(
+                                                      () => alarm =
+                                                          v == 0 ? null : v)),
+                                            const Text(
+                                                'Events with repeat or reminder metadata remain read-only after saving in this preview. Reminders are stored for compatible calendar clients; OS notifications are not scheduled.'),
+                                          ]))),
                             TextField(
                                 controller: location,
                                 decoration: const InputDecoration(
