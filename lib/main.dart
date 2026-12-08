@@ -674,9 +674,10 @@ class _CalendarHomeState extends State<CalendarHome>
                         ? 'Select a calendar to show its events.'
                         : 'No events scheduled.',
                 style: Theme.of(context).textTheme.bodyMedium)),
-      for (final e in l)
-        Card(
-            child: ListTile(
+      for (final e in l) ...[
+        const Divider(height: 1),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
           leading: Icon(
               e.allDay ? Icons.event_outlined : Icons.schedule_outlined,
               color: calendarColor(
@@ -686,7 +687,8 @@ class _CalendarHomeState extends State<CalendarHome>
               '${e.start == null ? 'Advanced date: ${e.field('DTSTART') ?? 'Unknown'}' : MaterialLocalizations.of(context).formatShortDate(e.start!) + (e.allDay ? ' · All day' : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(e.start!))}')} · ${ownerOf(collections, e)?.name ?? 'Unknown calendar'}${e.editable ? '' : ' · Read only'}${e.location.isEmpty ? '' : '\n${e.location}'}'),
           onTap: busy ? null : () => showEvent(e),
           trailing: Icon(e.editable ? Icons.chevron_right : Icons.lock_outline),
-        )),
+        ),
+      ],
     ]);
   }
 
@@ -717,7 +719,11 @@ class _CalendarHomeState extends State<CalendarHome>
                     .textTheme
                     .titleMedium
                     ?.copyWith(fontWeight: FontWeight.w700))),
-        Card(margin: EdgeInsets.zero, child: Column(children: children))
+        const Divider(height: 1),
+        for (var index = 0; index < children.length; index++) ...[
+          if (index > 0) const Divider(height: 1),
+          children[index],
+        ],
       ]));
   Widget settingsView() => SingleChildScrollView(
       padding: const EdgeInsets.all(16),
