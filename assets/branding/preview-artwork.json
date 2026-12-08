@@ -1,0 +1,69 @@
+{
+  "status": "provisional_pending_founder_approval",
+  "source_repository": "https://github.com/GoreeCloud/brand-assets",
+  "source_revision": "2feb71a79014f80b0dec9aaafd376534242d9b30",
+  "source_path": "products/calendar/candidates/date-window.svg",
+  "source_git_blob": "2a6f5c265dc7bdbe5bb9c8b13c892289358d0d86",
+  "source_sha256": "92f09250583b0db5f8d8a85fb6d68ef2859f5b08dfd5c1b81aeb0db0f9efeb0a",
+  "renderer": {
+    "librsvg": "2.58.0",
+    "cairo": "1.18.0"
+  },
+  "outputs": [
+    {
+      "path": "android/app/src/main/res/mipmap-hdpi/ic_launcher.png",
+      "sha256": "c0469c2eda0358a29298c12d345b60c272f77472a4f9daf06b71850e64c3c86f",
+      "size_px": 72
+    },
+    {
+      "path": "android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+      "sha256": "ad07d4aad8e50193051a81242c3bc6c0b455231e68e26668ed7212c12ed55cd9",
+      "size_px": 48
+    },
+    {
+      "path": "android/app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+      "sha256": "5c409df0d07704911bc88ef7fea0c7fb60bb5f2a4e6cc54019b06d8131c17611",
+      "size_px": 96
+    },
+    {
+      "path": "android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+      "sha256": "4f7a6adfb5621853c9bddaed353e24f4e728ec73fa9c07d027ae3da4bb1b455b",
+      "size_px": 144
+    },
+    {
+      "path": "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+      "sha256": "86dd14a214977b459e65cff883bf88553900519d63116c87d37dceb7b8ed03af",
+      "size_px": 192
+    },
+    {
+      "path": "web-client/public/calendar-preview.svg",
+      "sha256": "92f09250583b0db5f8d8a85fb6d68ef2859f5b08dfd5c1b81aeb0db0f9efeb0a",
+      "size_px": null
+    },
+    {
+      "path": "web/favicon.png",
+      "sha256": "6640b3ddb59d5f45a842904a75db669e5a04ca852c363cb179ec2c2a7aacaadb",
+      "size_px": 16
+    },
+    {
+      "path": "web/icons/Icon-192.png",
+      "sha256": "86dd14a214977b459e65cff883bf88553900519d63116c87d37dceb7b8ed03af",
+      "size_px": 192
+    },
+    {
+      "path": "web/icons/Icon-512.png",
+      "sha256": "f23ab0c86ed28ac1da7c0d3d37d5817b58dfc50aa216879842800d0d6c649a62",
+      "size_px": 512
+    },
+    {
+      "path": "web/icons/Icon-maskable-192.png",
+      "sha256": "86dd14a214977b459e65cff883bf88553900519d63116c87d37dceb7b8ed03af",
+      "size_px": 192
+    },
+    {
+      "path": "web/icons/Icon-maskable-512.png",
+      "sha256": "f23ab0c86ed28ac1da7c0d3d37d5817b58dfc50aa216879842800d0d6c649a62",
+      "size_px": 512
+    }
+  ]
+}
