@@ -9,10 +9,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
-UPSTREAM = urlsplit(os.environ.get("CALDAV_UPSTREAM", "https://radicale.goreecloud.com/"))
+UPSTREAM = urlsplit(os.environ.get("CALDAV_UPSTREAM", ""))
 if UPSTREAM.scheme != "https" or not UPSTREAM.hostname or UPSTREAM.username or UPSTREAM.password or UPSTREAM.query or UPSTREAM.fragment or not UPSTREAM.path.endswith("/"):
     raise RuntimeError("CALDAV_UPSTREAM must be a fixed HTTPS base URL ending in /")
-PUBLIC_ORIGIN = os.environ.get("PUBLIC_ORIGIN", "https://calendar.goreecloud.com")
+PUBLIC_ORIGIN = os.environ.get("PUBLIC_ORIGIN", "")
 origin = urlsplit(PUBLIC_ORIGIN)
 if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.path or origin.query or origin.fragment:
     raise RuntimeError("PUBLIC_ORIGIN must be an HTTPS origin")

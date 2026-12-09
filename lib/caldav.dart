@@ -267,6 +267,7 @@ class CalDavClient {
       {this.gateway = false, http.Client? client})
       : _client = client ?? http.Client() {
     if (base.scheme != 'https' ||
+        base.host.isEmpty ||
         base.userInfo.isNotEmpty ||
         base.hasQuery ||
         base.hasFragment ||

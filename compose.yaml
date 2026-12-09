@@ -2,8 +2,8 @@ services:
   calendar:
     build: .
     environment:
-      CALDAV_UPSTREAM: ${CALDAV_UPSTREAM:-https://radicale.goreecloud.com/}
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://calendar.goreecloud.com}
+      CALDAV_UPSTREAM: ${CALDAV_UPSTREAM:?Set your own HTTPS CalDAV upstream}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set your own HTTPS web origin}
     read_only: true
     pids_limit: 64
     mem_limit: 384m
