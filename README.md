@@ -1,5 +1,8 @@
 # GoreeCloud Calendar
 
+**Internal document revision:** rev.1 (first controlled baseline)  
+**Last edited:** 2026-12-09T08:51:54-06:00
+
 Development preview of a privacy-first self-hosted calendar. Flutter renders the native Android and Linux interfaces (not a WebView); React with Vite is the primary web application. The initial Flutter Web scaffold is retained only as a prototype, not deployed. Radicale remains the CalDAV authority.
 
 ## Supported in this preview
@@ -23,9 +26,9 @@ flutter build linux --release
 cd gateway && python3 -m unittest
 ```
 
-For web, build React into web-client/dist with the above command and use Docker Compose behind an HTTPS reverse proxy. Set CALDAV_UPSTREAM and PUBLIC_ORIGIN in an owner-controlled .env. The gateway forwards only bounded DAV operations to the configured HTTPS upstream, never follows redirects, does not store credentials, and binds to loopback by default. Review reverse proxy access logs and restrict them to avoid calendar identifiers. Gateway limits simultaneous connections to 24, rejects ambiguous headers and cross-origin browser requests, and serves a restrictive CSP. Compose applies CPU, memory and PID limits. These limits are not a substitute for upstream rate limiting or reverse-proxy timeout controls. Do not publish an unencrypted endpoint. No live deployment or production acceptance is claimed.
+For web, build React into web-client/dist with the above command and use Docker Compose behind an HTTPS reverse proxy. Set CALDAV_UPSTREAM and PUBLIC_ORIGIN in an operator-controlled .env to your own HTTPS CalDAV base URL (ending in /) and web origin. Both are required; missing or invalid configuration prevents gateway startup. No owner-hosted fallback is provided. The gateway forwards only bounded DAV operations to the configured HTTPS upstream, never follows redirects, does not store credentials, and binds to loopback by default. Review reverse proxy access logs and restrict them to avoid calendar identifiers. Gateway limits simultaneous connections to 24, rejects ambiguous headers and cross-origin browser requests, and serves a restrictive CSP. Compose applies CPU, memory and PID limits. These limits are not a substitute for upstream rate limiting or reverse-proxy timeout controls. Do not publish an unencrypted endpoint. No live deployment or production acceptance is claimed.
 
-Native clients use the configured HTTPS Radicale endpoint directly. Web uses its own origin at /dav/. Sign out clears the session; no persistent credentials or offline data are stored. Never commit credentials, user calendars or debug dumps.
+Native clients start with a blank server field and require an explicitly entered HTTPS CalDAV URL ending in /. They use that configured endpoint directly; credentials and data are never sent to an owner-hosted default. Web uses its own origin at /dav/. Sign out clears the session; no persistent credentials or offline data are stored. Never commit credentials, user calendars or debug dumps.
 
 ## Remaining acceptance
 Combined feature acceptance, hosted CI, physical Android and Linux accessibility testing, signed distribution, recurrence/timezone fidelity, alarms, offline encrypted sync, verified MIPS integration and production deployment. No migration or server replacement.

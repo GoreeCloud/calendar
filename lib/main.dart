@@ -74,7 +74,7 @@ class _CalendarHomeState extends State<CalendarHome>
   final server = TextEditingController(
       text: kIsWeb
           ? Uri.base.resolve('/dav/').toString()
-          : 'https://radicale.goreecloud.com/');
+          : '');
   final user = TextEditingController(), password = TextEditingController();
   CalDavClient? client;
   List<CalendarCollection> collections = [];
@@ -164,7 +164,16 @@ class _CalendarHomeState extends State<CalendarHome>
   }
 
   Future<void> login() => run(() async {
-        final uri = Uri.parse(server.text.trim());
+        final uri = Uri.tryParse(server.text.trim());
+        if (uri == null ||
+            uri.scheme != 'https' ||
+            uri.host.isEmpty ||
+            uri.userInfo.isNotEmpty ||
+            uri.hasQuery ||
+            uri.hasFragment ||
+            !uri.path.endsWith('/')) {
+          throw DavFailure('Enter your HTTPS CalDAV server URL ending in /.');
+        }
         final c = widget.clientFactory
                 ?.call(uri, user.text.trim(), password.text) ??
             CalDavClient(uri, user.text.trim(), password.text, gateway: kIsWeb);
@@ -487,7 +496,8 @@ class _CalendarHomeState extends State<CalendarHome>
                                   controller: server,
                                   keyboardType: TextInputType.url,
                                   decoration: const InputDecoration(
-                                      labelText: 'CalDAV server URL')),
+                                      labelText: 'CalDAV server URL',
+                                      hintText: 'https://caldav.example/')),
                             const SizedBox(height: 12),
                             TextField(
                                 controller: user,

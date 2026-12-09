@@ -27,6 +27,9 @@ void main() {
           home: CalendarHome(
               clientFactory: (uri, u, p) =>
                   FixtureClient(uri, u, p, () => discovered))));
+      final server = find.widgetWithText(TextField, 'CalDAV server URL');
+      expect(tester.widget<TextField>(server).controller!.text, isEmpty);
+      await tester.enterText(server, 'https://caldav.example/');
       await tester.enterText(
           find.widgetWithText(TextField, 'Username'), 'fixture');
       await tester.enterText(

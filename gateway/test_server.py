@@ -3,7 +3,36 @@ import http.client
 import socket
 import threading
 from email.message import Message
-from server import target_path, valid_collection_mutation, is_event_collection_response, strong_etag, BoundedServer, Handler, unique_headers
+import os
+import subprocess
+import sys
+from unittest.mock import patch
+from pathlib import Path
+
+FIXTURE_CONFIG = {"CALDAV_UPSTREAM": "https://caldav.example/", "PUBLIC_ORIGIN": "https://calendar.example"}
+with patch.dict(os.environ, FIXTURE_CONFIG):
+    from server import target_path, valid_collection_mutation, is_event_collection_response, strong_etag, BoundedServer, Handler, unique_headers
+
+class IndependentConfiguration(unittest.TestCase):
+    def test_missing_and_invalid_config_denied(self):
+        for overrides in ({"CALDAV_UPSTREAM": ""}, {"PUBLIC_ORIGIN": ""},
+                          {"CALDAV_UPSTREAM": "http://caldav.example/"},
+                          {"PUBLIC_ORIGIN": "https://calendar.example/path"}):
+            env = dict(os.environ, **(FIXTURE_CONFIG | overrides))
+            proc = subprocess.run([sys.executable, "-B", "-c", "import server"],
+                                  cwd=Path(__file__).resolve().parent, env=env,
+                                  capture_output=True, timeout=10)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(b"RuntimeError", proc.stderr)
+
+    def test_explicit_independent_config(self):
+        env = dict(os.environ, **FIXTURE_CONFIG)
+        proc = subprocess.run([sys.executable, "-B", "-c",
+                               "import server; assert server.UPSTREAM.hostname == 'caldav.example'; assert server.PUBLIC_ORIGIN == 'https://calendar.example'"],
+                              cwd=Path(__file__).resolve().parent, env=env,
+                              capture_output=True, timeout=10)
+        self.assertEqual(proc.returncode, 0)
+
 
 class Paths(unittest.TestCase):
     def test_valid(self):
