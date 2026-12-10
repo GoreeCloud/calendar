@@ -7,3 +7,12 @@ export function layoutDay(events,day,quantum=1){
  for(const b of timed){if(group.length&&b.start>=groupEnd)flush();let lane=laneEnds.findIndex(end=>end<=b.start);if(lane<0){lane=laneEnds.length;laneEnds.push(b.end);}else laneEnds[lane]=b.end;group.push({...b,lane});groupEnd=Math.max(groupEnd,b.end);}
  flush();return {allDay,blocks};
 }
+
+// Connected overlap groups retain their occupied time interval. Dense groups
+// become a single navigation summary; original events remain in the agenda.
+export function displayGroups(blocks,threshold=3){
+ const groups=[];let current=[],end=-1;
+ function flush(){if(current.length){groups.push({start:current[0].start,end,blocks:current,dense:current.some(b=>b.columns>=threshold)});current=[];end=-1;}}
+ for(const b of blocks){if(current.length&&b.start>=end)flush();current.push(b);end=Math.max(end,b.end);}
+ flush();return groups;
+}
