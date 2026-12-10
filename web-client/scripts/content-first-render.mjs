@@ -72,7 +72,23 @@ try {
   await page.locator('.toolbar select').first().selectOption('Agenda');await capture('agenda');
   await page.locator('.events .event').filter({hasText:'Garden planning'}).click();await page.getByRole('dialog').waitFor();await capture('details');await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByLabel('Search events').fill('no matching synthetic event');await page.getByText('No events to display.').waitFor();await capture('empty');await page.getByLabel('Search events').fill('');
-  await page.locator('.toolbar select').first().selectOption('Week');await page.locator('.timeline').first().waitFor();await capture('week');
+  await page.locator('.toolbar select').first().selectOption('Week');await page.locator('.timeline').first().waitFor();
+  const grid=page.getByRole('region',{name:'Calendar time grid'});
+  const axes=()=>grid.evaluate(e=>{const r=e.getBoundingClientRect(),selected=e.querySelector('[data-selected-date]').getBoundingClientRect(),header=e.querySelector('.timeline-header').getBoundingClientRect(),hours=e.querySelector('.timeline-hours').getBoundingClientRect();return {left:e.scrollLeft,top:e.scrollTop,selected: selected.left>=r.left+hours.width-1&&selected.right<=r.left+e.clientWidth+1,header:Math.abs(header.top-r.top)<2,hours:Math.abs(hours.left-r.left)<2};});
+  const initial=await axes();assert.equal(initial.selected,true,'Selected date must be visible on entry');assert.equal(initial.header,true,'Date header remains pinned');assert.equal(initial.hours,true,'Hour scale remains pinned');
+  if(width<800){
+    assert.ok(initial.left>0,'Compact week must reveal selected date');
+    await page.getByRole('button',{name:'Scroll to earlier dates'}).click();
+    const earlier=await axes();assert.ok(earlier.left<initial.left);assert.equal(earlier.hours,true);
+    await page.getByLabel('Search events').fill('Reading hour');
+    await page.getByLabel('Search events').fill('');
+    assert.ok(Math.abs((await axes()).left-earlier.left)<2,'Unrelated search must preserve horizontal scroll');
+    await page.getByRole('button',{name:'Scroll to later dates'}).click();
+    assert.ok((await axes()).left>earlier.left);
+    await page.getByRole('button',{name:'Show selected date'}).click();
+    assert.equal((await axes()).selected,true);
+  }
+  await capture('week');
   // Preserve the time scale and require a fully visible line, not a vertically clipped title.
   const brief=page.getByRole('button',{name:'Reading hour · 11:30 AM – 11:45 AM',exact:true});
   const compact=page.getByRole('button',{name:'Seed inventory · 12:00 PM – 12:30 PM',exact:true});
