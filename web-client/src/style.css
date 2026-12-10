@@ -319,3 +319,15 @@ html{scroll-padding-block-end:calc(var(--gc-touch-min) + var(--gc-space-12))}
 #agenda-heading{scroll-margin-block:var(--gc-space-4)}
 @media(max-width:420px){.section-nav{gap:2px}.section-nav button{font-size:12px;padding-inline:4px}.month-head{gap:4px}.month-head h2{min-inline-size:0;overflow-wrap:anywhere}.month-select{font-size:1.1rem}}
 @media(forced-colors:active){.section-nav button[aria-current="page"]{border-block-end:3px solid Highlight}}
+
+/* Timed blocks retain the existing 15-minute grid geometry. Brief events
+   use one legible line; longer events show a separate start-time line. */
+.time-block{align-items:stretch;justify-content:flex-start;gap:0;padding:3px 4px;line-height:14px}
+.time-block strong,.time-block small{display:block;flex:none;min-inline-size:0;max-inline-size:100%}
+.time-block strong{line-height:14px}
+.time-block small{font-size:11px;line-height:12px}
+.time-block-brief{padding-block:0;padding-inline:2px;justify-content:center;font-size:11px}
+.time-block-brief strong{line-height:12px}
+.time-block-compact{padding-block:1px;padding-inline:3px}
+.time-block:focus-visible{outline-offset:-2px;z-index:3}
+@media(forced-colors:active){.time-block:focus-visible{outline:2px solid Highlight;outline-offset:-2px}}
