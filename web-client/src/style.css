@@ -309,3 +309,13 @@
 .board-day:not([aria-pressed="true"]),.board-more{background:transparent;border-radius:0}
 .board-day:not([aria-pressed="true"]):hover,.board-more:hover{background:var(--gc-surface-tonal)}
 html{scroll-padding-block-end:calc(var(--gc-touch-min) + var(--gc-space-12))}
+
+/* In-flow navigation never overlays calendar content. */
+.section-nav{display:flex;flex-wrap:wrap;gap:var(--gc-space-1);padding-block:0 var(--gc-space-3);margin-block-end:var(--gc-space-3);border-block-end:1px solid var(--gc-outline-soft)}
+.section-nav button{flex:1 1 auto;min-inline-size:0;min-block-size:44px;border:0;border-radius:0;background:transparent;padding:8px 10px}
+.section-nav button[aria-current="page"]{color:var(--gc-brand);font-weight:700;border-block-end:3px solid var(--gc-brand)}
+.section-nav button:focus-visible,.agenda-jump:focus-visible,#agenda-heading:focus-visible{outline:3px solid var(--gc-focus-ring);outline-offset:2px}
+.agenda-jump{margin-block:var(--gc-space-2) var(--gc-space-3);background:transparent;border:0;color:var(--gc-brand);text-decoration:underline;text-underline-offset:3px;padding-inline:0;min-block-size:44px}
+#agenda-heading{scroll-margin-block:var(--gc-space-4)}
+@media(max-width:420px){.section-nav{gap:2px}.section-nav button{font-size:12px;padding-inline:4px}.month-head{gap:4px}.month-head h2{min-inline-size:0;overflow-wrap:anywhere}.month-select{font-size:1.1rem}}
+@media(forced-colors:active){.section-nav button[aria-current="page"]{border-block-end:3px solid Highlight}}
