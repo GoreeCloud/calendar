@@ -274,3 +274,94 @@
 @media(max-width:420px){.bottom-nav{gap:2px;padding:6px 2px}.bottom-nav button{font-size:11px;padding:6px 2px}}
 
 .month-select{min-width:0;max-width:100%;font-weight:700;font-size:var(--gc-type-section);border:0;padding:4px}.timeline-vertical{overflow-x:hidden}
+
+/* Content-first calendar workspace: continuous calendar and agenda, not card groups. */
+.workspace,.layout,.layout > *,.timeline-scroll,.timeline-vertical{min-inline-size:0;max-inline-size:100%}
+.layout>.panel{background:transparent;border:0;border-radius:0;padding:0;min-inline-size:0}
+.layout:not(.agenda)>.events{border-inline-start:1px solid var(--gc-outline-soft);padding-inline-start:var(--gc-space-5)}
+.events .event{background:transparent;border:0;border-block-end:1px solid var(--gc-outline-soft);border-radius:0;margin:0;padding:var(--gc-space-3) var(--gc-space-2);min-block-size:var(--gc-touch-min);overflow-wrap:anywhere}
+.events .event:enabled:hover{background:var(--gc-surface-tonal)}
+.events .event:focus-visible{outline-offset:-3px}
+.reminder-strip{display:flex;align-items:center;flex-wrap:wrap;gap:var(--gc-space-3)}
+.reminder-strip label{display:flex;align-items:center;gap:var(--gc-space-2);min-block-size:var(--gc-touch-min)}
+.reminder-strip input[type=checkbox]{min-height:0;inline-size:20px;block-size:20px;flex:none;padding:0;accent-color:var(--gc-brand)}
+.progress:empty{min-height:0;margin:0}
+.layout .board-week{grid-template-rows:44px repeat(3,44px) 44px}
+.layout .board-week:not(:has(.board-bar,.board-more)){grid-template-rows:44px;min-block-size:88px}
+.timeline-scroll{overflow-x:auto}
+.timeline-vertical{min-width:0}
+@media(max-width:800px){
+ .layout:not(.agenda)>.events{border-inline-start:0;padding-inline-start:0;border-block-start:1px solid var(--gc-outline-soft);padding-block-start:var(--gc-space-4)}
+}
+@media(max-width:600px){
+ .layout .board-week{grid-template-rows:44px repeat(3,24px) 44px}
+ .layout .board-week:not(:has(.board-bar,.board-more)){grid-template-rows:44px;min-block-size:54px}
+ .layout .board-week:has(.board-bar):not(:has(.lane-1,.lane-2,.board-more)){grid-template-rows:44px 24px}
+ .layout .board-week:has(.lane-1):not(:has(.lane-2,.board-more)){grid-template-rows:44px repeat(2,24px)}
+ .layout .board-week:has(.lane-2):not(:has(.board-more)){grid-template-rows:44px repeat(3,24px)}
+ .month-head button{flex:none;min-inline-size:44px}
+ .month-head .month-select{min-inline-size:0;flex:1}
+}
+@media(forced-colors:active){.events .event:focus-visible{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* Preserve the canonical wide measure and make unselected date cells content, not tiles. */
+.workspace{max-inline-size:var(--gc-content-wide)}
+.board-day:not([aria-pressed="true"]),.board-more{background:transparent;border-radius:0}
+.board-day:not([aria-pressed="true"]):hover,.board-more:hover{background:var(--gc-surface-tonal)}
+html{scroll-padding-block-end:calc(var(--gc-touch-min) + var(--gc-space-12))}
+
+/* In-flow navigation never overlays calendar content. */
+.section-nav{display:flex;flex-wrap:wrap;gap:var(--gc-space-1);padding-block:0 var(--gc-space-3);margin-block-end:var(--gc-space-3);border-block-end:1px solid var(--gc-outline-soft)}
+.section-nav button{flex:1 1 auto;min-inline-size:0;min-block-size:44px;border:0;border-radius:0;background:transparent;padding:8px 10px}
+.section-nav button[aria-current="page"]{color:var(--gc-brand);font-weight:700;border-block-end:3px solid var(--gc-brand)}
+.section-nav button:focus-visible,.agenda-jump:focus-visible,#agenda-heading:focus-visible{outline:3px solid var(--gc-focus-ring);outline-offset:2px}
+.agenda-jump{margin-block:var(--gc-space-2) var(--gc-space-3);background:transparent;border:0;color:var(--gc-brand);text-decoration:underline;text-underline-offset:3px;padding-inline:0;min-block-size:44px}
+#agenda-heading{scroll-margin-block:var(--gc-space-4)}
+@media(max-width:420px){.section-nav{gap:2px}.section-nav button{font-size:12px;padding-inline:4px}.month-head{gap:4px}.month-head h2{min-inline-size:0;overflow-wrap:anywhere}.month-select{font-size:1.1rem}}
+@media(forced-colors:active){.section-nav button[aria-current="page"]{border-block-end:3px solid Highlight}}
+
+/* Timed blocks retain the existing 15-minute grid geometry. Brief events
+   use one legible line; longer events show a separate start-time line. */
+.time-block{align-items:stretch;justify-content:flex-start;gap:0;padding:3px 4px;line-height:14px}
+.time-block strong,.time-block small{display:block;flex:none;min-inline-size:0;max-inline-size:100%}
+.time-block strong{line-height:14px}
+.time-block small{font-size:11px;line-height:12px}
+.time-block-brief{padding-block:0;padding-inline:2px;justify-content:center;font-size:11px}
+.time-block-brief strong{line-height:12px}
+.time-block-compact{padding-block:1px;padding-inline:3px}
+.time-block:focus-visible{outline-offset:-2px;z-index:3}
+@media(forced-colors:active){.time-block:focus-visible{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* One scroll owner keeps the date headers and hour scale aligned with events. */
+.timeline-scroll{overflow:auto;max-block-size:min(70vh,740px);scrollbar-width:thin;scroll-padding-inline-start:54px;scroll-padding-block-start:112px}
+.timeline-scroll:focus-visible{outline:3px solid var(--gc-focus-ring);outline-offset:-3px}
+.timeline-header{position:sticky;top:0;z-index:5;background:var(--gc-canvas);min-width:254px;border-block-end:1px solid var(--gc-outline-soft)}
+.timeline-vertical{height:auto;overflow:visible;max-inline-size:none;min-width:254px}
+.timeline-header.timeline-week,.timeline-vertical.timeline-week{min-width:838px}
+.timeline-header.timeline-three,.timeline-vertical.timeline-three{min-width:270px}
+.timeline-hours,.timeline-corner,.all-day-label{position:sticky;left:0;background:var(--gc-canvas);z-index:4}
+.timeline-corner,.all-day-label{z-index:6}
+.timeline-hours{box-shadow:1px 0 var(--gc-outline-soft)}
+.timeline-date-strip strong[data-selected-date]{color:var(--gc-brand);box-shadow:inset 0 -2px var(--gc-brand)}
+.timeline-navigation{display:none}
+@media(max-width:1100px){
+ .timeline-navigation:not([hidden]){display:flex;align-items:center;gap:var(--gc-space-2);padding-block:var(--gc-space-2)}
+ .timeline-navigation button{min-width:44px;min-height:44px;padding:6px 10px}
+ .timeline-navigation button:nth-child(2){flex:1;background:transparent;border:0;color:var(--gc-brand);text-decoration:underline;text-underline-offset:3px}
+}
+@media(forced-colors:active){.timeline-date-strip strong[data-selected-date]{border-block-end:2px solid Highlight}}
+
+/* Keep dense intervals legible instead of compressing individual event targets. */
+.time-dense{background:var(--gc-brand-container);color:var(--gc-on-brand-container);border-inline-start:3px solid var(--gc-brand);text-align:center;align-items:center;justify-content:flex-start;padding-block:1px}
+.time-dense strong{line-height:12px}
+.timeline-all-day-strip{column-gap:0}
+.timeline-all-day-strip .all-day-more{min-height:44px;max-width:100%;white-space:normal;text-align:start;color:var(--gc-brand);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px}
+.timeline-scroll:has(.all-day-more){scroll-padding-block-start:180px}
+
+/* Width of the actual calendar pane, not the screen, determines navigation. */
+.timeline-navigation:not([hidden]){display:flex;align-items:center;gap:var(--gc-space-2);padding-block:var(--gc-space-2)}
+.timeline-navigation button{min-width:44px;min-height:44px;padding:6px 10px}
+.timeline-navigation button:nth-child(2){flex:1;background:transparent;border:0;color:var(--gc-brand);text-decoration:underline;text-underline-offset:3px}
+
+.all-day-overflow{display:block;min-height:44px;max-width:100%;white-space:normal;text-align:start;color:var(--gc-brand);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px}
+.timeline-scroll:has(.all-day-bar){scroll-padding-block-start:150px}
