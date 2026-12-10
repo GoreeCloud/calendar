@@ -80,13 +80,19 @@ try {
     assert.ok(initial.left>0,'Compact week must reveal selected date');
     await page.getByRole('button',{name:'Scroll to earlier dates'}).click();
     const earlier=await axes();assert.ok(earlier.left<initial.left);assert.equal(earlier.hours,true);
-    await page.getByLabel('Search events').fill('Reading hour');
-    await page.getByLabel('Search events').fill('');
-    assert.ok(Math.abs((await axes()).left-earlier.left)<2,'Unrelated search must preserve horizontal scroll');
+    await page.getByRole('button',{name:'Refresh',exact:true}).click();
+    await page.getByRole('button',{name:'Refresh',exact:true}).waitFor();
+    await page.waitForFunction(()=>!document.querySelector('header button:disabled'));
+    assert.ok(Math.abs((await axes()).left-earlier.left)<2,'In-place refresh must preserve horizontal scroll');
     await page.getByRole('button',{name:'Scroll to later dates'}).click();
     assert.ok((await axes()).left>earlier.left);
     await page.getByRole('button',{name:'Show selected date'}).click();
     assert.equal((await axes()).selected,true);
+    await page.getByLabel('Search events').fill('Reading hour');
+    assert.equal(await grid.count(),0,'Search switches to results-only view');
+    await page.getByLabel('Search events').fill('');
+    await grid.waitFor();
+    assert.equal((await axes()).selected,true,'Returning from search reveals selected date');
   }
   await capture('week');
   // Preserve the time scale and require a fully visible line, not a vertically clipped title.
