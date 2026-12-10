@@ -20,7 +20,7 @@ const engine=process.env.ENGINE||'chromium';
 const browser=await engines[engine].launch({headless:true,executablePath:process.env.ENGINE_BIN||undefined});
 const results=[];
 try {
- for(const width of [390,1440])for(const colorScheme of ['light','dark']){
+ for(const width of [320,390,1440])for(const colorScheme of ['light','dark']){
   const context=await browser.newContext({viewport:{width,height:900},colorScheme,timezoneId:'UTC',locale:'en-US',serviceWorkers:'block'});
   const page=await context.newPage();const unexpected=[],errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -47,14 +47,38 @@ try {
     await page.screenshot({path:out+'/'+engine+'-'+width+'-'+colorScheme+'-'+state+'.png',fullPage:true});
   };
   await capture('month');
+  const nav=page.getByRole('navigation',{name:'Calendar sections'});
+  assert.equal(await nav.evaluate(e=>getComputedStyle(e).position),'static');
+  assert.equal(await nav.getByRole('button',{name:'Calendar',exact:true}).getAttribute('aria-current'),'page');
+  await page.getByRole('button',{name:'Jump to event list'}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
+  const more=page.locator('.board-more').first();await more.click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
+  assert.equal(await page.locator('.events .event').count(),4);
+  const row=page.locator('.events .event').filter({hasText:'Garden planning'});
+  await row.click();await page.getByRole('dialog',{name:'Garden planning'}).waitFor();
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  assert.equal(await row.evaluate(e=>document.activeElement===e),true);
+  const bar=page.locator('.board-bar').filter({hasText:'Garden planning'});
+  await bar.click();await page.getByRole('dialog',{name:'Garden planning'}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await bar.evaluate(e=>document.activeElement===e),true);
+  await page.getByRole('button',{name:'Jump to event list'}).click();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(()=>document.activeElement.classList.contains('event')),true);
+  const target=await page.evaluate(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,Math.max(0,Math.min(innerHeight-1,r.top+r.height/2)))?.closest('button')===e});
+  assert.equal(target,true,'Focused agenda action must be unobscured');
+
   await page.locator('.toolbar select').first().selectOption('Agenda');await capture('agenda');
   await page.locator('.events .event').filter({hasText:'Garden planning'}).click();await page.getByRole('dialog').waitFor();await capture('details');await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByLabel('Search events').fill('no matching synthetic event');await page.getByText('No events to display.').waitFor();await capture('empty');await page.getByLabel('Search events').fill('');
   await page.locator('.toolbar select').first().selectOption('Week');await page.locator('.timeline').first().waitFor();await capture('week');
+  await page.getByRole('button',{name:'Jump to event list'}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
+  assert.equal(await page.locator('.events .event').count(),5);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   await context.close();
  }
- assert.equal(results.length,20);
+ assert.equal(results.length,30);
  for(const x of results){assert.ok(x.documentWidth<=x.width+1,'Page overflow: '+x.state);assert.ok(x.panels.every(p=>p.radius==='0px'),'Enclosing panel radius');assert.ok(x.targets.filter(t=>t.kind==='agenda').every(t=>t.height>=44),'Agenda target height');}
  await writeFile(out+'/'+engine+'.json',JSON.stringify(results,null,2),{flag:'wx',mode:0o600});console.log(engine+': '+results.length+' captures; no page errors or unmatched requests');
 }finally{await browser.close();}
