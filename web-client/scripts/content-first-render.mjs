@@ -73,6 +73,20 @@ try {
   await page.locator('.events .event').filter({hasText:'Garden planning'}).click();await page.getByRole('dialog').waitFor();await capture('details');await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByLabel('Search events').fill('no matching synthetic event');await page.getByText('No events to display.').waitFor();await capture('empty');await page.getByLabel('Search events').fill('');
   await page.locator('.toolbar select').first().selectOption('Week');await page.locator('.timeline').first().waitFor();await capture('week');
+  // Preserve the time scale and require a fully visible line, not a vertically clipped title.
+  const brief=page.getByRole('button',{name:'Reading hour · 11:30 AM – 11:45 AM',exact:true});
+  const compact=page.getByRole('button',{name:'Seed inventory · 12:00 PM – 12:30 PM',exact:true});
+  for(const [block,height,lines] of [[brief,16,1],[compact,32,2]]){
+    assert.equal(await block.count(),1);
+    const measured=await block.evaluate(e=>{const r=e.getBoundingClientRect(),children=[...e.children].map(c=>{const b=c.getBoundingClientRect();return {top:b.top-r.top,bottom:b.bottom-r.top,height:b.height,lineHeight:parseFloat(getComputedStyle(c).lineHeight)}});return {height:r.height,children};});
+    assert.ok(Math.abs(measured.height-height)<1,'Timed event duration geometry');
+    assert.equal(measured.children.length,lines);
+    for(const c of measured.children){assert.ok(c.height>=c.lineHeight&&c.top>=0&&c.bottom<=measured.height+0.5,'Timed event text must fit vertically');}
+  }
+  if(width===1440){
+    await brief.click();await page.getByRole('dialog',{name:'Reading hour'}).waitFor();
+    await page.keyboard.press('Escape');assert.equal(await brief.evaluate(e=>document.activeElement===e),true);
+  }
   await page.getByRole('button',{name:'Jump to event list'}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
   assert.equal(await page.locator('.events .event').count(),5);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
