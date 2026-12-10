@@ -362,3 +362,6 @@ html{scroll-padding-block-end:calc(var(--gc-touch-min) + var(--gc-space-12))}
 .timeline-navigation:not([hidden]){display:flex;align-items:center;gap:var(--gc-space-2);padding-block:var(--gc-space-2)}
 .timeline-navigation button{min-width:44px;min-height:44px;padding:6px 10px}
 .timeline-navigation button:nth-child(2){flex:1;background:transparent;border:0;color:var(--gc-brand);text-decoration:underline;text-underline-offset:3px}
+
+.all-day-overflow{display:block;min-height:44px;max-width:100%;white-space:normal;text-align:start;color:var(--gc-brand);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px}
+.timeline-scroll:has(.all-day-bar){scroll-padding-block-start:150px}
