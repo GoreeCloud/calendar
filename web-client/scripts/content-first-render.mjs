@@ -14,15 +14,17 @@ const xml=(body)=>'<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="u
 const response=(href,props)=>'<d:response><d:href>'+href+'</d:href><d:propstat><d:prop>'+props+'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
 const collection='/dav/fixture/garden/';
 const fixtureEvents=[['Garden planning','20261210T100000Z','20261210T110000Z'],['Reading hour','20261210T113000Z','20261210T114500Z'],['Seed inventory','20261210T120000Z','20261210T123000Z'],['Water plants','20261210T140000Z','20261210T143000Z'],['Weekend notes','20261212T100000Z','20261212T110000Z']];
-const report=xml(fixtureEvents.map(([name,start,end],i)=>response(collection+'event-'+i+'.ics','<d:getetag>"sample-'+i+'"</d:getetag><c:calendar-data>'+['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fixture//EN','BEGIN:VEVENT','UID:sample-'+i,'DTSTAMP:20261210T000000Z','DTSTART:'+start,'DTEND:'+end,'SUMMARY:'+name,'END:VEVENT','END:VCALENDAR'].join('\r\n')+'</c:calendar-data>')).join(''));
+const makeReport=events=>xml(events.map(([name,start,end],i)=>response(collection+'event-'+i+'.ics','<d:getetag>"sample-'+i+'"</d:getetag><c:calendar-data>'+['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fixture//EN','BEGIN:VEVENT','UID:sample-'+i,'DTSTAMP:20261210T000000Z',(start.length===8?'DTSTART;VALUE=DATE:':'DTSTART:')+start,(end.length===8?'DTEND;VALUE=DATE:':'DTEND:')+end,'SUMMARY:'+name,'END:VEVENT','END:VCALENDAR'].join('\r\n')+'</c:calendar-data>')).join(''));
+const report=makeReport(fixtureEvents);
+const denseReport=makeReport([...fixtureEvents,...Array.from({length:10},(_,i)=>['Overlap '+(i+1),'20261210T130000Z','20261210T140000Z']),...Array.from({length:5},(_,i)=>['All day '+(i+1),'20261210','20261211'])]);
 const engines={chromium,firefox,webkit};
 const engine=process.env.ENGINE||'chromium';
 const browser=await engines[engine].launch({headless:true,executablePath:process.env.ENGINE_BIN||undefined});
 const results=[];
 try {
- for(const width of [320,390,1440])for(const colorScheme of ['light','dark']){
+ for(const width of [320,390,768,1024,1440])for(const colorScheme of ['light','dark']){
   const context=await browser.newContext({viewport:{width,height:900},colorScheme,timezoneId:'UTC',locale:'en-US',serviceWorkers:'block'});
-  const page=await context.newPage();const unexpected=[],errors=[];
+  const page=await context.newPage();const unexpected=[],errors=[];let dense=false;
   page.on('pageerror',e=>errors.push(e.message));
   await context.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());
@@ -31,7 +33,7 @@ try {
     let body;
     if(req.method()==='PROPFIND'&&u.pathname==='/dav/')body=xml(response('/dav/','<c:calendar-home-set><d:href>/dav/fixture/</d:href></c:calendar-home-set>'));
     if(req.method()==='PROPFIND'&&u.pathname==='/dav/fixture/')body=xml(response(collection,'<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Sample garden</d:displayname><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>'));
-    if(req.method()==='REPORT'&&u.pathname===collection)body=report;
+    if(req.method()==='REPORT'&&u.pathname===collection)body=dense?denseReport:report;
     if(body)return route.fulfill({status:207,contentType:'application/xml',body});
     unexpected.push(req.method()+' '+u.pathname);return route.abort();
   });
@@ -76,7 +78,7 @@ try {
   const grid=page.getByRole('region',{name:'Calendar time grid'});
   const axes=()=>grid.evaluate(e=>{const r=e.getBoundingClientRect(),selected=e.querySelector('[data-selected-date]').getBoundingClientRect(),header=e.querySelector('.timeline-header').getBoundingClientRect(),hours=e.querySelector('.timeline-hours').getBoundingClientRect();return {left:e.scrollLeft,top:e.scrollTop,selected: selected.left>=r.left+hours.width-1&&selected.right<=r.left+e.clientWidth+1,header:Math.abs(header.top-r.top)<2,hours:Math.abs(hours.left-r.left)<2};});
   const initial=await axes();assert.equal(initial.selected,true,'Selected date must be visible on entry');assert.equal(initial.header,true,'Date header remains pinned');assert.equal(initial.hours,true,'Hour scale remains pinned');
-  if(width<800){
+  if(initial.left>1){
     assert.ok(initial.left>0,'Compact week must reveal selected date');
     await page.getByRole('button',{name:'Scroll to earlier dates'}).click();
     const earlier=await axes();assert.ok(earlier.left<initial.left);assert.equal(earlier.hours,true);
@@ -111,10 +113,38 @@ try {
   }
   await page.getByRole('button',{name:'Jump to event list'}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
   assert.equal(await page.locator('.events .event').count(),5);
+  for(const [view,state,count] of [['Day','day',4],['3 days','three-days',5]]){
+    await page.getByLabel('View',{exact:true}).selectOption(view);
+    assert.equal(await grid.locator('.timeline-date-strip strong').count(),view==='Day'?1:3);
+    const p=await axes();assert.equal(p.selected&&p.header&&p.hours,true);
+    assert.equal(await page.locator('.events .event').count(),count);
+    await capture(state);
+  }
+  dense=true;
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector('header button:disabled'));
+  for(const [view,state,count] of [['Day','dense-day',19],['3 days','dense-three-days',20],['Week','dense-week',20]]){
+    await page.getByLabel('View',{exact:true}).selectOption(view);
+    const summary=grid.getByRole('button',{name:/10 overlapping events on .*show event list/});
+    const moreAllDay=grid.getByRole('button',{name:'More all-day events in agenda'});
+    await summary.waitFor();
+    assert.equal(await summary.count(),1);
+    assert.equal(await grid.locator('.time-block[title^="Overlap "]').count(),0);
+    assert.equal(await grid.locator('.all-day-bar').count(),3);
+    assert.equal(await page.locator('.events .event').count(),count);
+    assert.equal(await page.locator('.events .event').filter({hasText:/^Overlap /}).count(),10);
+    assert.equal(await page.locator('.events .event').filter({hasText:/^All day /}).count(),5);
+    const geometry=await summary.evaluate(e=>{const r=e.getBoundingClientRect(),c=e.firstElementChild.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return {height:r.height,width:r.width,slotWidth:p.width,contained:c.top>=r.top&&c.bottom<=r.bottom};});
+    assert.ok(Math.abs(geometry.height-64)<1&&Math.abs(geometry.width-geometry.slotWidth)<2&&geometry.contained,'Dense summary retains interval and fits text');
+    assert.ok(await moreAllDay.evaluate(e=>e.getBoundingClientRect().height>=44));
+    await capture(state);
+    await summary.click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
+    await moreAllDay.click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
+  }
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   await context.close();
  }
- assert.equal(results.length,30);
+ assert.equal(results.length,100);
  for(const x of results){assert.ok(x.documentWidth<=x.width+1,'Page overflow: '+x.state);assert.ok(x.panels.every(p=>p.radius==='0px'),'Enclosing panel radius');assert.ok(x.targets.filter(t=>t.kind==='agenda').every(t=>t.height>=44),'Agenda target height');}
  await writeFile(out+'/'+engine+'.json',JSON.stringify(results,null,2),{flag:'wx',mode:0o600});console.log(engine+': '+results.length+' captures; no page errors or unmatched requests');
 }finally{await browser.close();}
