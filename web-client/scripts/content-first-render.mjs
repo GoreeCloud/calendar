@@ -126,7 +126,7 @@ try {
   for(const [view,state,count] of [['Day','dense-day',19],['3 days','dense-three-days',20],['Week','dense-week',20]]){
     await page.locator('.toolbar select').first().selectOption(view);
     const summary=grid.getByRole('button',{name:/10 overlapping events on .*show event list/});
-    const moreAllDay=grid.getByRole('button',{name:'More all-day events in agenda'});
+    const moreAllDay=page.getByRole('button',{name:'More all-day events in agenda'});
     await summary.waitFor();
     assert.equal(await summary.count(),1);
     assert.equal(await grid.locator('.time-block[title^="Overlap "]').count(),0);
@@ -136,7 +136,7 @@ try {
     assert.equal(await page.locator('.events .event').filter({hasText:/^All day /}).count(),5);
     const geometry=await summary.evaluate(e=>{const r=e.getBoundingClientRect(),c=e.firstElementChild.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return {height:r.height,width:r.width,slotWidth:p.width,contained:c.top>=r.top&&c.bottom<=r.bottom};});
     assert.ok(Math.abs(geometry.height-64)<1&&Math.abs(geometry.width-geometry.slotWidth)<2&&geometry.contained,'Dense summary retains interval and fits text');
-    assert.ok(await moreAllDay.evaluate(e=>e.getBoundingClientRect().height>=44));
+    assert.ok(await moreAllDay.evaluate(e=>{const r=e.getBoundingClientRect();return r.height>=44&&r.left>=0&&r.right<=innerWidth&&!e.closest('.timeline-scroll');}));
     await capture(state);
     await summary.click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
     await moreAllDay.click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
