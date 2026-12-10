@@ -350,3 +350,10 @@ html{scroll-padding-block-end:calc(var(--gc-touch-min) + var(--gc-space-12))}
  .timeline-navigation button:nth-child(2){flex:1;background:transparent;border:0;color:var(--gc-brand);text-decoration:underline;text-underline-offset:3px}
 }
 @media(forced-colors:active){.timeline-date-strip strong[data-selected-date]{border-block-end:2px solid Highlight}}
+
+/* Keep dense intervals legible instead of compressing individual event targets. */
+.time-dense{background:var(--gc-brand-container);color:var(--gc-on-brand-container);border-inline-start:3px solid var(--gc-brand);text-align:center;align-items:center;justify-content:flex-start;padding-block:1px}
+.time-dense strong{line-height:12px}
+.timeline-all-day-strip{column-gap:0}
+.timeline-all-day-strip .all-day-more{min-height:44px;max-width:100%;white-space:normal;text-align:start;color:var(--gc-brand);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px}
+.timeline-scroll:has(.all-day-more){scroll-padding-block-start:180px}
