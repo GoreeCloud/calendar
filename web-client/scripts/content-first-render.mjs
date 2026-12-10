@@ -114,7 +114,7 @@ try {
   await page.getByRole('button',{name:'Jump to event list'}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'agenda-heading');
   assert.equal(await page.locator('.events .event').count(),5);
   for(const [view,state,count] of [['Day','day',4],['3 days','three-days',5]]){
-    await page.getByLabel('View',{exact:true}).selectOption(view);
+    await page.locator('.toolbar select').first().selectOption(view);
     assert.equal(await grid.locator('.timeline-date-strip strong').count(),view==='Day'?1:3);
     const p=await axes();assert.equal(p.selected&&p.header&&p.hours,true);
     assert.equal(await page.locator('.events .event').count(),count);
@@ -124,7 +124,7 @@ try {
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('header button:disabled'));
   for(const [view,state,count] of [['Day','dense-day',19],['3 days','dense-three-days',20],['Week','dense-week',20]]){
-    await page.getByLabel('View',{exact:true}).selectOption(view);
+    await page.locator('.toolbar select').first().selectOption(view);
     const summary=grid.getByRole('button',{name:/10 overlapping events on .*show event list/});
     const moreAllDay=grid.getByRole('button',{name:'More all-day events in agenda'});
     await summary.waitFor();
