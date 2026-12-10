@@ -303,3 +303,9 @@
  .month-head .month-select{min-inline-size:0;flex:1}
 }
 @media(forced-colors:active){.events .event:focus-visible{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* Preserve the canonical wide measure and make unselected date cells content, not tiles. */
+.workspace{max-inline-size:var(--gc-content-wide)}
+.board-day:not([aria-pressed="true"]),.board-more{background:transparent;border-radius:0}
+.board-day:not([aria-pressed="true"]):hover,.board-more:hover{background:var(--gc-surface-tonal)}
+html{scroll-padding-block-end:calc(var(--gc-touch-min) + var(--gc-space-12))}
