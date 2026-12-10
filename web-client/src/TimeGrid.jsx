@@ -8,6 +8,8 @@ export default function TimeGrid({events,day,week,threeDays=false,busy,onEvent,o
  const days=Array.from({length:count},(_,i)=>addDays(first,i)),range=week?'timeline-week':threeDays?'timeline-three':'timeline-day';
  const [now,setNow]=React.useState(()=>new Date()),scroll=React.useRef(null);
  const selectedTime=dayOnly(day).getTime();
+ const [dateOverflow,setDateOverflow]=React.useState(false);
+ React.useLayoutEffect(()=>{const viewport=scroll.current;if(!viewport)return;const measure=()=>setDateOverflow(week&&viewport.scrollWidth>viewport.clientWidth+1);measure();const observer=new ResizeObserver(measure);observer.observe(viewport);return()=>observer.disconnect();},[week,threeDays]);
  function revealSelected(){
   const viewport=scroll.current,cell=viewport?.querySelector('[data-selected-date]');
   if(!viewport||!cell)return;
@@ -19,7 +21,7 @@ export default function TimeGrid({events,day,week,threeDays=false,busy,onEvent,o
  React.useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(timer);},[]);
  React.useLayoutEffect(()=>{if(scroll.current){const current=new Date();scroll.current.scrollTop=(dayOnly(current).getTime()===selectedTime?Math.max(0,current.getHours()-1):8)*64;revealSelected();}},[selectedTime,week,threeDays]);
  const allDay=layoutWeek(events.filter(e=>e.allDay),first,3,count);
- return <><div className="timeline-navigation" hidden={!week}><button type="button" onClick={()=>moveDates(-1)} aria-label="Scroll to earlier dates">‹</button><button type="button" onClick={revealSelected}>Show selected date</button><button type="button" onClick={()=>moveDates(1)} aria-label="Scroll to later dates">›</button></div>
+ return <><div className="timeline-navigation" hidden={!week||!dateOverflow}><button type="button" onClick={()=>moveDates(-1)} aria-label="Scroll to earlier dates">‹</button><button type="button" onClick={revealSelected}>Show selected date</button><button type="button" onClick={()=>moveDates(1)} aria-label="Scroll to later dates">›</button></div>
  <div className="timeline-scroll" ref={scroll} role="region" aria-label="Calendar time grid" tabIndex={0}>
  <div className={'timeline-header '+range}>
  <div className={'timeline timeline-date-strip '+range}><div className="timeline-corner" aria-hidden="true"/>{days.map(d=><strong key={d.toISOString()} data-selected-date={+d===selectedTime?'true':undefined} aria-label={d.toLocaleDateString(undefined,{dateStyle:'full'})+(+d===selectedTime?' (selected date)':'')}>{d.toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}</strong>)}</div>
