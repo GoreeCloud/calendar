@@ -1,0 +1,34 @@
+# Calendar web content-first remediation — December 10, 2026
+
+Scope: React web client only; existing native redesign PR #31 and deployment isolation PR #35 are separate. Baseline main d051067836ecc08a975facb956022f93371a523b; source audit GoreeCloud/gc-ui#237. No visual acceptance, production deployment or live calendar access.
+
+## Baseline and corrections
+
+The exact web client was retrieved by Git blob hash (33 web-client files and the shared encryption fixture). Isolated Node 24.19.0 build used the existing integrity-pinned dependency lock, npm ci with scripts disabled; an initial offline attempt lacked source-map-js. No global install or lockfile change. Baseline 34/34 web tests and Vite build passed. Chromium captured 20 synthetic scenarios: 390/1440 CSS px, light/dark, month, agenda, details, empty and week. Representative visual review confirmed rounded desktop calendar/agenda panels, repeated agenda tiles, oversized reminder checkbox, excess empty-week space and compact week page overflow (898 CSS px at a 390 CSS px viewport).
+
+CSS-only remediation removes generic enclosing panels and agenda tiles from the calendar workspace, introduces logical dividers, keeps event blocks and functional dialogs, bounds timeline scrolling, aligns reminder controls, compacts empty month weeks, flattens unselected date cells, and restores the canonical wide workspace measure. No event behavior or authorization logic is modified.
+
+## Reproducible diagnostic
+
+After reviewing the exact source and locked dependencies, build the web client in an isolated directory. Run the following from the web-client directory using an existing reviewed Playwright installation; EVIDENCE must be an absolute, nonexistent directory with an existing parent. Use one new directory per engine. No browser downloads are performed.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+npm run build
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs \
+ EVIDENCE=/absolute/private/new-evidence-directory \
+ ENGINE=chromium node scripts/content-first-render.mjs
+```
+
+Repeat for firefox and webkit; ENGINE_BIN optionally identifies a reviewed installed executable. The harness serves exact built assets through intercepted HTTPS requests to a fictional .invalid origin, uses synthetic login values and five fictional events, fulfills only known read-only CalDAV requests, aborts unmatched requests, blocks service workers, and checks page errors and layout metrics. No live Radicale or real credentials. Evidence is local, never automatically uploaded. The harness is supplemental and does not claim a full operating-system network sandbox.
+
+## Verification checkpoint
+
+Behavioral CSS revision da62fff7a4b11156bbe9938f3694f4c9bfd30c7a; harness revision 12fd426f84e16c9e2e1b34baf4faabe297fc727d. Candidate 34/34 existing web tests and production-style build passed. Final committed harness passed 20 scenarios each in Chromium, Firefox and WebKit (60 total); no page errors or unmatched network requests, no page-level horizontal overflow, zero enclosing panel radii, agenda row minimum heights 74/68/66 CSS px respectively. Intentional 1px separators remain. Actual representative baseline/candidate Chromium renders reviewed. Previous 390px week width reduced from 898px to 390px (no overflow). Screenshot evidence retained privately on authorized laptop, not included in public repo.
+
+Selected comparison SHA-256: baseline compact month 5bd97944c46dcd8365c2dd40126dda4b2499bce282ec79dffdc206127f87d9b1; candidate compact month 94db48d06a4df0c6e752f01f1be4eccfc30256596127f78d0158ea4a9fc70cf2; baseline desktop month ec3f48ca6d853858d589fe3ccb607377ffa6b13cdd6ab37ef0575abfd510af25; candidate desktop month 746449777e7e2c7b11518df8cb6b7a2a3d9e9787ac6509cb57334c8e76b309fa. These hashes refer to the final styling run before the equivalent portable harness was committed.
+
+## Remaining review
+
+Short time-grid events can still measure 16px and compact month event bars 24px; accessible agenda rows are an alternative, not proof of WCAG or device conformance. Sticky navigation can overlay content at some scroll positions; scroll padding was added but full occlusion/focus review is pending. Complete approved-reference comparison, VQ-11/VFS human review, screen readers, physical devices, RTL, real zoom, failure/offline states, actual deployment integration and hosted exact-head checks remain open. No visual signoff or release permission is asserted.
